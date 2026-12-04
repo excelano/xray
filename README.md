@@ -101,7 +101,7 @@ xray auto-detects a buried header, sniffs the delimiter (quote-aware), and color
 
 Input comes from a file argument or from stdin, so xray sits in a pipe like the rest of the family; a piped profile reports its source as `(stdin)` and is otherwise identical to the same bytes read from disk.
 
-The `--json` view is the contract for anything that reads xray programmatically. Its keys, the `class` and `kind` vocabularies, and the exit codes are only ever added to within a major version: a new kind may appear in a minor release, nothing is renamed or removed. The prose fields and the human render may be reworded in any release. Each profile names the version that wrote it, so a reader can tell a kind that is absent because the file is clean from one the build did not know. The full schema is in the skill's [`reference.md`](skills/xray/reference.md).
+The `--json` view is the contract for anything that reads xray programmatically. Its keys, the `class` and `kind` vocabularies, and the exit codes are only ever added to within a major version: a new kind, class or key appears only in a minor release, never in a patch, and nothing is renamed or removed. The prose fields and the human render may be reworded in any release. Each profile names the version that wrote it, so a reader can tell a kind that is absent because the file is clean from one the build did not know. The full schema is in the skill's [`reference.md`](skills/xray/reference.md).
 
 ## Use it from Claude Code
 
