@@ -1,4 +1,4 @@
-# xray — a read-only profiler for tabular data
+# xray: a read-only profiler for tabular data
 
 xray is the first move on an unfamiliar CSV or DSV. One pass, one command, and it tells you what the file *is* before you touch it: its shape, what each column really holds, and what is going to bite you when you clean or query it. You *x-ray* the file, you read the film, and you know your next move.
 
@@ -29,26 +29,26 @@ FINDINGS  (5)   1 correctness · 3 type safety · 1 structure
 
 ## Why
 
-Every job on a messy CSV starts the same way: orient before acting. What are the columns, what type is each *really*, how many rows, how many blanks, what's the delimiter, is a header even on the first row? That first-contact profiling has been scattered across half a dozen general tools — `qsv`, `csvstat`, `datamash`, `head` — none of which quite answers the question you actually have, which is not "what's the mean of column 4" but *"what's going to break when I touch this?"*
+Every job on a messy CSV starts the same way: orient before acting. What are the columns, what type is each *really*, how many rows, how many blanks, what's the delimiter, is a header even on the first row? That first-contact profiling has been scattered across half a dozen general tools (`qsv`, `csvstat`, `datamash`, `head`), none of which quite answers the question you actually have, which is not "what's the mean of column 4" but *"what's going to break when I touch this?"*
 
 xray answers that. Its **findings** register is a ranked problem list, not more statistics: ragged rows, total rows masquerading as data, leading-zero IDs a cast would mangle, currency trapped as text, mixed-type columns, headers buried under title rows, values padded with spaces or split by case, dates a parser will read the wrong way round. Everything it flags is damage that would corrupt a later step, and `--refer` names the tool that fixes each finding.
 
-It is stringly-typed on purpose. `02134` is text, not the number 2134; an 18-digit ID is text, not a rounded float — because silently coercing those is exactly the surprise xray exists to catch. And it only ever *observes*: it never edits a value, drops a row, or filters a result. The day it grows a `--where` it has become a worse query tool.
+It is stringly-typed on purpose. `02134` is text, not the number 2134; an 18-digit ID is text, not a rounded float, because silently coercing those is the surprise xray exists to catch. And it only ever *observes*: it never edits a value, drops a row, or filters a result. The day it grows a `--where` it has become a worse query tool.
 
 ## The family
 
 xray is the read-only member of the tabular family, small tools for messy tabular data split by *what changes*:
 
-- **xray** observes — a fixed whole-file profile, and never writes.
+- **xray** observes: a fixed whole-file profile, and never writes.
 - **[xled](https://github.com/excelano/xled)** edits cell *values* in place (sed and awk for tables).
 - **[xshape](https://github.com/excelano/xshape)** changes the *shape* of the grid, and never touches the values.
-- **[xql](https://github.com/excelano/xql)** queries the row *set* — filter, aggregate, group, sort.
+- **[xql](https://github.com/excelano/xql)** queries the row *set*: filter, aggregate, group, sort.
 
 A join needs a second table, which is a SQL engine's job (DuckDB, for one), and converting between office formats is [this2that](https://github.com/excelano/this2that)'s. The others act on the data; xray only looks. With `--refer`, its findings hand you off: a buried header, total rows, currency text, padding and day/month dates go to xled, and once those columns are clean, filtering and aggregating go to xql.
 
 ## Install
 
-Every install line below ends with `xray --install-skill`. That installs the [Claude Code skill](#use-it-from-claude-code) alongside the binary. Drop it if you do not use Claude Code — the CLI itself does not need it.
+Every install line below ends with `xray --install-skill`. That installs the [Claude Code skill](#use-it-from-claude-code) alongside the binary. Drop it if you do not use Claude Code; the CLI itself does not need it.
 
 ### Debian and Ubuntu
 
@@ -105,7 +105,7 @@ The `--json` view is the contract for anything that reads xray programmatically.
 
 ## Use it from Claude Code
 
-xray was built for AI coding agents as much as for people, so the repo ships an official [Claude Code](https://docs.claude.com/en/docs/claude-code) skill under [`skills/xray/`](skills/xray/). It teaches an agent the three registers (film, reading, findings), the stringly-typed classification (why leading zeros and long IDs stay text), how to read the ranked findings, and the hard boundary — xray only observes; fixing values is xled's job and querying is xql's — so an agent profiles a file first instead of guessing at it. The binary installs it:
+xray was built for AI coding agents as much as for people, so the repo ships an official [Claude Code](https://docs.claude.com/en/docs/claude-code) skill under [`skills/xray/`](skills/xray/). It teaches an agent the three registers (film, reading, findings), the stringly-typed classification (why leading zeros and long IDs stay text), how to read the ranked findings, and the hard boundary (xray only observes; fixing values is xled's job and querying is xql's), so an agent profiles a file first instead of guessing at it. The binary installs it:
 
 ```sh
 xray --install-skill
@@ -113,7 +113,7 @@ xray --install-skill
 
 That writes `~/.claude/skills/xray/` and stamps in the skill's revision, which `xray -V` also prints, so a later run reports whether the skill has fallen behind the binary rather than leaving you to notice. It is safe to re-run: an unchanged skill reports `already current` and nothing is written. `xray --uninstall-skill` removes it. Restart Claude Code afterwards, since skills are discovered at session start.
 
-The skill is compiled into the binary, so this works the same however you installed xray — apt, cargo, or a build from source.
+The skill is compiled into the binary, so this works the same however you installed xray: apt, cargo, or a build from source.
 
 ## License
 
