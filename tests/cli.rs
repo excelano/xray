@@ -841,6 +841,20 @@ fn a_date_layout_is_read_from_the_cells_that_prove_it() {
 }
 
 #[test]
+fn a_day_its_month_does_not_have_is_not_a_date() {
+    // 31/02, 30/02, 29 February outside a leap year and 31 April would each
+    // fail or roll over in a date parse, so they are strays in a date column.
+    let v = profile("fixtures/messy/impossible_dates.csv");
+    for letter in ["B", "C"] {
+        assert_eq!(column(&v, letter)["class"], "date", "column {letter}");
+        assert!(finding(&v, "mixed_type", letter)["detail"]
+            .as_str()
+            .unwrap()
+            .contains("2 non-date values"));
+    }
+}
+
+#[test]
 fn padding_and_case_variants_are_findings() {
     let v = profile("fixtures/messy/crm_export.csv");
     assert!(finding(&v, "whitespace_pad", "A")["detail"]
