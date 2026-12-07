@@ -66,6 +66,20 @@ fn is_time(t: &str) -> bool {
         .is_some_and(|(hour, _)| small_number(hour).is_some())
 }
 
+/// Whether `day` exists in `month` of `year`: February has 29 days only in a
+/// leap year, and April, June, September and November have 30.
+fn is_real_date(day: u8, month: u8, year: u32) -> bool {
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return false,
+    };
+    (1..=days).contains(&day)
+}
+
 /// Read `s` (already trimmed) as a date, if it is one of the two forms.
 pub fn date_form(s: &str) -> Option<DateForm> {
     let b = s.as_bytes();
@@ -74,9 +88,10 @@ pub fn date_form(s: &str) -> Option<DateForm> {
         let rest = &b[10..];
         let time_follows = rest.is_empty() || (matches!(rest[0], b'T' | b' ') && is_time(&s[11..]));
         if digits(0..4) && digits(5..7) && digits(8..10) && time_follows {
+            let year: u32 = s[0..4].parse().ok()?;
             let month: u8 = s[5..7].parse().ok()?;
             let day: u8 = s[8..10].parse().ok()?;
-            return ((1..=12).contains(&month) && (1..=31).contains(&day)).then_some(DateForm::Iso);
+            return is_real_date(day, month, year).then_some(DateForm::Iso);
         }
         return None;
     }
@@ -99,9 +114,18 @@ pub fn date_form(s: &str) -> Option<DateForm> {
     // `12-05-99` a part code far more often than either is a date.
     let year_ok = year.bytes().all(|c| c.is_ascii_digit())
         && (year_digits == 4 || (year_digits == 2 && sep == b'/'));
-    let parts_ok =
-        (1..=31).contains(&first) && (1..=31).contains(&second) && (first <= 12 || second <= 12);
-    (year_ok && parts_ok).then_some(DateForm::Numeric {
+    if !year_ok {
+        return None;
+    }
+    // A two-digit year is taken as 20xx, which only matters for 29 February
+    // in `00`, and 2000 was a leap year.
+    let year: u32 = year.parse().ok()?;
+    let year = if year_digits == 2 { 2000 + year } else { year };
+    // The cell is a date if either reading of it is: day/month or month/day.
+    // When both parts are 12 or less every reading is real, so this only
+    // bites a cell that can be read one way, like 31/02 or 02/31.
+    let parts_ok = is_real_date(first, second, year) || is_real_date(second, first, year);
+    parts_ok.then_some(DateForm::Numeric {
         first,
         second,
         sep,
@@ -789,6 +813,27 @@ mod tests {
         assert!(date_form("1-2-2026").is_some());
         // Neither part can be a month.
         assert_eq!(date_form("23/24/2026"), None);
+        // A day must exist in its month, and 29 February only in a leap year.
+        assert_eq!(date_form("2026-02-31"), None);
+        assert_eq!(date_form("2026-04-31"), None);
+        assert_eq!(date_form("2026-02-31T09:30"), None);
+        assert_eq!(date_form("2025-02-29"), None);
+        assert_eq!(date_form("2024-02-29"), Some(DateForm::Iso));
+        assert_eq!(date_form("2000-02-29"), Some(DateForm::Iso));
+        assert_eq!(date_form("1900-02-29"), None);
+        assert_eq!(date_form("2026-00-10"), None);
+        assert_eq!(date_form("2026-10-00"), None);
+        assert_eq!(date_form("31/02/2026"), None);
+        assert_eq!(date_form("30/02/2025"), None);
+        assert_eq!(date_form("31/04/2026"), None);
+        assert_eq!(date_form("02/31/2026"), None);
+        assert_eq!(date_form("29/02/2025"), None);
+        assert!(date_form("29/02/2024").is_some());
+        assert!(date_form("02/29/2024 2:30 PM").is_some());
+        assert!(date_form("29/02/24").is_some());
+        assert_eq!(date_form("29/02/25"), None);
+        assert!(date_form("31/12/2026").is_some());
+        assert!(date_form("0/5/2026").is_none());
         // Version numbers, part codes, fractions, phone numbers, month-year.
         for not_a_date in ["1.2.10", "12-05-99", "1/2/3", "555-1234", "12/2026", "-1.5"] {
             assert_eq!(date_form(not_a_date), None, "{not_a_date}");
