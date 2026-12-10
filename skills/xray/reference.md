@@ -87,23 +87,6 @@ is nothing to hand off.
 | *cols* stay text | xled | a numeric cast strips the zeros — cast at math time, not in the file | — |
 | numbers trapped as text | xql | filter or aggregate once those columns are clean | — |
 
-## Crosswalk from qsv and csvstat
-
-Use xray's profile instead of reaching for the equivalent specialist commands; the
-machine-readable names are also listed so an agent can request them directly.
-
-| Existing idiom | xray answer | `--json` location |
-|---|---|---|
-| qsv `headers` / csvstat header/type overview | whole-file shape and header row | `film.columns`, `film.header_row`, `reading[].header` |
-| qsv `stats` / csvstat per-column statistics | type, fill, cardinality, min/max, and examples | `reading[]` (`class`, `fill_pct`, `distinct`, `min`, `max`, `examples`) |
-| qsv `frequency` / csvstat top-value counts | categorical frequency distribution and top values | `reading[].top` for the `categorical` class |
-| qsv/csvstat inferred types and blank counts | stringly-typed class plus blank/total counts | `reading[].class`, `reading[].fill_pct`, `reading[].nonblank`, `reading[].total` |
-| csvstat per-column results | one reading row per spreadsheet column | `reading[]` |
-
-The human `FILM`, `READING`, `FINDINGS`, and `REFERRAL` registers are the same answers
-as the JSON sections `film`, `reading`, `findings`, and `referral`. `verdict` is the
-ranked diagnosis summary; it does not replace the per-column fields in `reading`.
-
 A command appears only where the repair follows unambiguously from what xray can see. The
 blanks are not gaps waiting to be filled: which boolean spelling wins, what a duplicate
 header becomes, and whether a sparse column is merged cells or optional data are decisions
@@ -227,6 +210,17 @@ a finding is scoped to, or `null` for a row-level (correctness) finding. `min`/`
 `null` for any non-numeric class (including `long_id`, which is numeric-looking but kept
 as text). `top` is populated only for the `categorical` class and contains up to
 `--top` entries (10 by default).
+
+## Crosswalk from qsv and csvstat
+
+An agent that would reach for qsv or csvstat finds the same answers in one profile, at
+these `--json` locations.
+
+| Idiom | `--json` location |
+|---|---|
+| `qsv headers`, `csvcut -n` | `reading[].letter`, `reading[].header`, `film.columns` |
+| `qsv stats`, `csvstat` | `reading[]`: `class`, `fill_pct`, `nonblank`, `total`, `distinct`, `min`, `max`, `examples` |
+| `qsv frequency`, `csvstat --freq` | `reading[].top`, for the `categorical` class |
 
 ## What stays stable
 
