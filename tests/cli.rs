@@ -202,6 +202,26 @@ fn an_embedded_newline_does_not_break_the_reading_table() {
 }
 
 #[test]
+fn text_artifacts_are_reported_on_text_columns() {
+    let input = "id,note\n1,“smart”—quote\n2,text &amp; export\n3,literal \\n and \\\"quote\\\"\n4,&#39;quoted&#39;\n5,plain\n";
+    let (stdout, code) = run_piped(&["--json"], input.as_bytes());
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&stdout).unwrap();
+    let f = finding(&v, "text_artifact", "B");
+    assert_eq!(f["group"], "type_safety");
+    assert!(f["detail"].as_str().unwrap().contains("4 text cells"));
+    assert!(f["detail"]
+        .as_str()
+        .unwrap()
+        .contains("smart punctuation, HTML entities, escaped sequences"));
+    assert!(!v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["kind"] == "text_artifact" && f["column"] == "A"));
+}
+
+#[test]
 fn a_named_empty_column_is_not_called_a_spacer() {
     // Regression: the reading said "spacer column" for every empty column,
     // while the finding correctly kept "spacer" for the blank-header case.

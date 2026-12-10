@@ -248,6 +248,10 @@ pub struct Column {
     /// Cells carrying leading or trailing whitespace, and the first one seen.
     pub padded: usize,
     pub pad_example: Option<String>,
+    /// Text cells with web/word-processor artifacts, their kinds, and an example.
+    pub text_artifact_cells: usize,
+    pub text_artifacts: Vec<&'static str>,
+    pub text_artifact_example: Option<String>,
     pub dates: DateTally,
 }
 
@@ -290,6 +294,9 @@ impl Column {
             currency_grouping: false,
             padded: 0,
             pad_example: None,
+            text_artifact_cells: 0,
+            text_artifacts: Vec::new(),
+            text_artifact_example: None,
             dates: DateTally::default(),
         }
     }
@@ -313,6 +320,43 @@ impl Column {
 
         let kind = classify(raw);
         *self.kinds.entry(kind).or_insert(0) += 1;
+        if kind == Kind::Text {
+            let artifacts = [
+                (
+                    raw.chars()
+                        .any(|c| matches!(c, '‘' | '’' | '“' | '”' | '–' | '—')),
+                    "smart punctuation",
+                ),
+                (
+                    [
+                        "&amp;", "&lt;", "&gt;", "&quot;", "&apos;", "&nbsp;", "&#39;", "&#x27;",
+                    ]
+                    .iter()
+                    .any(|entity| raw.contains(entity)),
+                    "HTML entities",
+                ),
+                (
+                    ["\\n", "\\r", "\\t", "\\\"", "\\'", "\\\\"]
+                        .iter()
+                        .any(|escape| raw.contains(escape)),
+                    "escaped sequences",
+                ),
+            ];
+            let mut found = false;
+            for (present, label) in artifacts {
+                if present {
+                    found = true;
+                    if !self.text_artifacts.contains(&label) {
+                        self.text_artifacts.push(label);
+                    }
+                }
+            }
+            if found {
+                self.text_artifact_cells += 1;
+                self.text_artifact_example
+                    .get_or_insert_with(|| raw.to_string());
+            }
+        }
 
         if !self.distinct_capped {
             if self.distinct.len() < CARDINALITY_CAP {

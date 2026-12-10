@@ -12,7 +12,7 @@
 
 use std::path::Path;
 
-use crate::resolve::{col_letter, date_layout, resolve, Class, DateLayout};
+use crate::resolve::{col_letter, date_layout, resolve, show, Class, DateLayout};
 use crate::scan::{Column, LineEndings, Scan};
 
 /// Severity group. Also selects the glyph and the colour: Correctness and
@@ -453,6 +453,21 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
                     if n == 1 { "" } else { "s" },
                     quoted(col.pad_example.as_deref().unwrap_or_default()),
                     if n == 1 { "it" } else { "them" },
+                ),
+            });
+        }
+        if col.text_artifact_cells > 0 {
+            let n = col.text_artifact_cells;
+            let plural = if n == 1 { "" } else { "s" };
+            out.push(Finding {
+                group: Group::TypeSafety,
+                kind: "text_artifact",
+                column: at.clone(),
+                subject: format!("{name} contains text artifacts"),
+                detail: format!(
+                    "{n} text cell{plural} contain {}, like {} — normalize before matching or display",
+                    col.text_artifacts.join(", "),
+                    show(col.text_artifact_example.as_deref().unwrap_or_default())
                 ),
             });
         }
