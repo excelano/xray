@@ -6,13 +6,12 @@
 //! (that's xql). Every finding names what will bite a later step.
 //!
 //! Grounded in the corpus taxonomy (`~/xled-corpus/CORPUS-FINDINGS.md`). Buried
-//! headers are detected in the scan; stacked/side-by-side tables,
-//! smart-punct/HTML-entities, and multi-value newline cells are layered in
-//! during the corpus-tuning pass.
+//! headers are detected in the scan; stacked/side-by-side tables and
+//! smart-punct/HTML-entities are layered in during the corpus-tuning pass.
 
 use std::path::Path;
 
-use crate::resolve::{col_letter, date_layout, resolve, Class, DateLayout};
+use crate::resolve::{col_letter, date_layout, resolve, show, Class, DateLayout};
 use crate::scan::{Column, LineEndings, Scan};
 
 /// Severity group. Also selects the glyph and the colour: Correctness and
@@ -453,6 +452,20 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
                     if n == 1 { "" } else { "s" },
                     quoted(col.pad_example.as_deref().unwrap_or_default()),
                     if n == 1 { "it" } else { "them" },
+                ),
+            });
+        }
+        if col.multiline_cells > 0 {
+            let n = col.multiline_cells;
+            let cell = if n == 1 { "cell" } else { "cells" };
+            out.push(Finding {
+                group: Group::TypeSafety,
+                kind: "multi_value_cell",
+                column: at.clone(),
+                subject: format!("{name} has line breaks inside cells"),
+                detail: format!(
+                    "{n} {cell} contain embedded line breaks, like {} — if these are separate values, split them before grouping or joining",
+                    show(col.multiline_example.as_deref().unwrap_or_default())
                 ),
             });
         }

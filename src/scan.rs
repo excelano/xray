@@ -248,6 +248,9 @@ pub struct Column {
     /// Cells carrying leading or trailing whitespace, and the first one seen.
     pub padded: usize,
     pub pad_example: Option<String>,
+    /// Nonblank cells containing embedded line breaks, and the first one seen.
+    pub multiline_cells: usize,
+    pub multiline_example: Option<String>,
     pub dates: DateTally,
 }
 
@@ -290,6 +293,8 @@ impl Column {
             currency_grouping: false,
             padded: 0,
             pad_example: None,
+            multiline_cells: 0,
+            multiline_example: None,
             dates: DateTally::default(),
         }
     }
@@ -306,6 +311,11 @@ impl Column {
             return;
         }
         self.nonblank += 1;
+        if raw.contains('\n') || raw.contains('\r') {
+            self.multiline_cells += 1;
+            self.multiline_example
+                .get_or_insert_with(|| raw.to_string());
+        }
         if trimmed.len() != raw.len() {
             self.padded += 1;
             self.pad_example.get_or_insert_with(|| raw.to_string());

@@ -199,6 +199,19 @@ fn an_embedded_newline_does_not_break_the_reading_table() {
         reading_lines, 4,
         "READING must be a title, a header, one line per column"
     );
+
+    let v = profile("fixtures/messy/multiline.csv");
+    let f = finding(&v, "multi_value_cell", "B");
+    assert!(f["detail"]
+        .as_str()
+        .unwrap()
+        .contains("1 cell contain embedded line breaks"));
+    assert!(f["detail"].as_str().unwrap().contains("line one⏎line two"));
+    assert!(!v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|f| f["kind"] == "multi_value_cell" && f["column"] == "A"));
 }
 
 #[test]
@@ -437,12 +450,12 @@ fn line_endings_are_counted_over_every_record_not_sampled() {
     assert_eq!(v["film"]["line_endings"], "mixed");
     assert_eq!(kinds(&v), ["mixed_line_endings"]);
 
-    // Only record terminators count. An Excel export ends its rows CRLF while
-    // a wrapped cell holds bare LF; that is one style, not two.
+    // Only record terminators count for the film. An Excel export ends its rows
+    // CRLF while a wrapped cell holds bare LF; the cell is still reported.
     let (json, _) = run_piped(&["--json"], b"id,note\r\n1,\"x\ny\"\r\n2,z\r\n");
     let v: Value = serde_json::from_str(&json).unwrap();
     assert_eq!(v["film"]["line_endings"], "CRLF");
-    assert!(kinds(&v).is_empty(), "{:?}", kinds(&v));
+    assert_eq!(kinds(&v), ["multi_value_cell"]);
 
     // No trailing newline on the last record is not a third style.
     let (json, _) = run_piped(&["--json"], b"a,b\n1,2\n3,4");
