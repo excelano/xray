@@ -964,3 +964,46 @@ fn a_dated_time_reads_as_a_date_but_gets_no_command() {
     assert!(kinds(&v).contains(&"non_iso_date".to_string()));
     assert!(command_for(&v, "M/D/Y").is_null());
 }
+
+#[test]
+fn top_sets_categorical_depth_in_human_and_json_output() {
+    let mut input = String::from("kind\n");
+    for (letter, count) in ('A'..='L').zip((1..=12).rev()) {
+        for _ in 0..count {
+            input.push(letter);
+            input.push('\n');
+        }
+    }
+    let input = input.as_bytes();
+
+    let (stdout, code) = run_piped(&["--color", "never", "--top", "2"], input);
+    assert_eq!(code, 0);
+    assert!(
+        stdout.contains("A ×12 · B ×11"),
+        "unexpected output:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains("C ×10"),
+        "top 2 included a third value:\n{stdout}"
+    );
+
+    let (stdout, code) = run_piped(&["--json", "--top", "2"], input);
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(column(&v, "A")["top"].as_array().unwrap().len(), 2);
+    assert_eq!(column(&v, "A")["top"][0]["value"], "A");
+    assert_eq!(column(&v, "A")["top"][1]["value"], "B");
+
+    let (stdout, code) = run_piped(&["--json"], input);
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(column(&v, "A")["top"].as_array().unwrap().len(), 10);
+
+    let (stdout, code) = run_piped(&["--color", "never"], input);
+    assert_eq!(code, 0);
+    assert!(stdout.contains("A ×12 · B ×11 · C ×10 · D ×9"));
+    assert!(!stdout.contains("E ×8"));
+
+    let (_, code) = run(&["--top", "0", "fixtures/clean/employees.csv"]);
+    assert_eq!(code, 2, "--top must reject zero");
+}

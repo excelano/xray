@@ -8,7 +8,7 @@
 use serde_json::{json, Value};
 
 use crate::findings;
-use crate::resolve::{col_letter, resolve, Class};
+use crate::resolve::{col_letter, resolve_with_top, Class};
 use crate::scan::Scan;
 
 fn top_values(col: &crate::scan::Column, n: usize) -> Vec<Value> {
@@ -47,14 +47,14 @@ fn verdict_json(fs: &[findings::Finding]) -> Value {
 /// `name` is the short label carried in the document; `path` is the input file
 /// as the caller named it, used to write copy-pasteable referral commands, and
 /// is `None` for piped stdin.
-pub fn to_json(name: &str, path: Option<&str>, scan: &Scan, refer: bool) -> Value {
+pub fn to_json(name: &str, path: Option<&str>, scan: &Scan, refer: bool, top_n: usize) -> Value {
     // ---- reading ----
     let reading: Vec<Value> = scan
         .columns
         .iter()
         .enumerate()
         .map(|(i, col)| {
-            let r = resolve(col);
+            let r = resolve_with_top(col, top_n);
             let fill_pct = crate::resolve::fill_pct(col.nonblank, col.total);
             let key_eligible = matches!(
                 r.class,
@@ -66,7 +66,7 @@ pub fn to_json(name: &str, path: Option<&str>, scan: &Scan, refer: bool) -> Valu
                 && col.nonblank == scan.data_rows
                 && scan.data_rows > 1;
             let top = if r.class == Class::Categorical {
-                top_values(col, 10)
+                top_values(col, top_n)
             } else {
                 Vec::new()
             };

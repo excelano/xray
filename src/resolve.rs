@@ -188,6 +188,10 @@ pub fn top_frequencies(col: &Column, n: usize) -> String {
 }
 
 pub fn resolve(col: &Column) -> Resolved {
+    resolve_with_top(col, 4)
+}
+
+pub fn resolve_with_top(col: &Column, top: usize) -> Resolved {
     let base = Resolved {
         class: Class::Text,
         label: "text".into(),
@@ -363,7 +367,7 @@ pub fn resolve(col: &Column) -> Resolved {
         return Resolved {
             class: Class::Categorical,
             label: "text · categorical".into(),
-            detail: top_frequencies(col, 4),
+            detail: top_frequencies(col, top),
             ..base
         };
     }

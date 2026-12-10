@@ -5,7 +5,7 @@
 //! now; colour (anstyle/anstream) and --refer / --json layer on later.
 
 use crate::findings::{self, Group};
-use crate::resolve::{col_letter, resolve, Class};
+use crate::resolve::{col_letter, resolve_with_top, Class};
 use crate::scan::Scan;
 use crate::theme::{self, paint};
 use unicode_width::UnicodeWidthStr;
@@ -56,7 +56,7 @@ fn delim_name(d: u8) -> String {
 /// `name` is the short label for the header line; `path` is the input file as
 /// the caller named it, used to write copy-pasteable referral commands, and is
 /// `None` for piped stdin.
-pub fn render(name: &str, path: Option<&str>, scan: &Scan, refer: bool) -> String {
+pub fn render(name: &str, path: Option<&str>, scan: &Scan, refer: bool, top: usize) -> String {
     let mut out = String::new();
     out.push_str(&format!("{} · {name}\n\n", paint(theme::HEADER, "xray")));
 
@@ -91,7 +91,11 @@ pub fn render(name: &str, path: Option<&str>, scan: &Scan, refer: bool) -> Strin
     out.push('\n');
     out.push_str(&paint(theme::HEADER, "READING"));
     out.push('\n');
-    let reads: Vec<_> = scan.columns.iter().map(resolve).collect();
+    let reads: Vec<_> = scan
+        .columns
+        .iter()
+        .map(|col| resolve_with_top(col, top))
+        .collect();
     let name_w = scan
         .columns
         .iter()
