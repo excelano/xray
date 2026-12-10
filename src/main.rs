@@ -56,6 +56,10 @@ struct Cli {
     #[arg(long)]
     json: bool,
 
+    /// Number of most frequent values to show for categorical columns.
+    #[arg(long, value_name = "N", value_parser = parse_top)]
+    top: Option<usize>,
+
     /// Header row (1-based); 0 = no header. Omit to auto-detect a buried header.
     #[arg(long, value_name = "ROW")]
     header: Option<usize>,
@@ -102,6 +106,16 @@ fn parse_delim(s: &str) -> Result<u8, String> {
         return Err(format!("expected an ASCII character, got {c:?}"));
     }
     Ok(c as u8)
+}
+
+fn parse_top(s: &str) -> Result<usize, String> {
+    let n: usize = s
+        .parse()
+        .map_err(|_| format!("expected a positive integer, got {s:?}"))?;
+    if n == 0 {
+        return Err("expected a positive integer".into());
+    }
+    Ok(n)
 }
 
 /// What the render header and the JSON `file` field show for piped input. The
@@ -162,7 +176,13 @@ fn main() -> ExitCode {
     match scan::scan(reader, header, cli.delim) {
         Ok(s) => {
             if cli.json {
-                let value = json::to_json(&name, path.map(|_| source.as_str()), &s, cli.refer);
+                let value = json::to_json(
+                    &name,
+                    path.map(|_| source.as_str()),
+                    &s,
+                    cli.refer,
+                    cli.top.unwrap_or(10),
+                );
                 // A reader that stops early (`| head`) closes the pipe; that is
                 // not an error, so the write result is dropped as the render's is.
                 let _ = writeln!(
@@ -177,7 +197,13 @@ fn main() -> ExitCode {
                 ColorWhen::Always => ColorChoice::Always,
                 ColorWhen::Never => ColorChoice::Never,
             };
-            let text = render::render(&name, path.map(|_| source.as_str()), &s, cli.refer);
+            let text = render::render(
+                &name,
+                path.map(|_| source.as_str()),
+                &s,
+                cli.refer,
+                cli.top.unwrap_or(4),
+            );
             let mut out = AutoStream::new(std::io::stdout(), choice);
             let _ = out.write_all(text.as_bytes());
             ExitCode::SUCCESS

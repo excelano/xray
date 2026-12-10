@@ -21,6 +21,7 @@ output file, because xray does not mutate.
 |---|---|
 | `--refer` | also print the REFERRAL block: which family tool (xled / xql) treats each finding, named by column, with a runnable command where the repair is unambiguous. Off by default — the profile stands on its own — but an agent should always pass it |
 | `--json` | emit the profile as JSON instead of the human render. Always plain (no color). Stable `class` / `kind` / `column` keys for a machine reader |
+| `--top <N>` | set the maximum number of frequent values for categorical columns in the human detail and JSON `top` array; positive integer. Without it, existing defaults remain: 4 in the human detail and 10 in JSON |
 | `--header <ROW>` | set the header row explicitly, 1-based. `0` means the file has no header (row 1 is data). Out of range is an error, not a clamp. Omit to auto-detect a buried header |
 | `--no-header` | the family spelling for `--header 0`; giving both is an error |
 | `-d`, `--delim <CHAR>` | override the sniffed delimiter; `\t` spells tab |
@@ -126,7 +127,7 @@ The `class` (the stable JSON value) and its human label:
 | `date` | `date` (or `date · D/M/Y`, `date · M/D/Y`, `date · D/M or M/D`, `date · mixed layouts`, plus `· MIXED`) | ISO dates (`2026-10-23`), or day/month dates with a trailing year (`23/10/2026`, `5.3.2026`, `1-2-2026`; a two-digit year only after `/`), either optionally followed by a time. The day has to exist in its month, 29 February only in a leap year, so `31/02/2026` or `2025-02-29` counts as text. The layout comes from the cells: a first part over 12 proves day-first, a second part over 12 proves month-first, neither leaves it ambiguous. `MIXED` when stray non-date values contaminate the column |
 | `int` | `int` (or `int · MIXED`) | integers; `MIXED` when a few non-numeric values (`n/a`, a lone `$5`) contaminate the column |
 | `decimal` | `decimal` (or `decimal · MIXED`) | real numbers; `MIXED` as for `int` |
-| `categorical` | `text · categorical` | low-cardinality text; detail shows the top values with counts |
+| `categorical` | `text · categorical` | low-cardinality text; detail shows the top values with counts, up to `--top` (default 4 in the human render) |
 | `text` | `text` | free text |
 
 ## Findings taxonomy
@@ -207,7 +208,8 @@ structure. `worst` is the most severe group that actually fired, or `null` on a 
 file. `column` is the column letter
 a finding is scoped to, or `null` for a row-level (correctness) finding. `min`/`max` are
 `null` for any non-numeric class (including `long_id`, which is numeric-looking but kept
-as text). `top` is populated only for the `categorical` class.
+as text). `top` is populated only for the `categorical` class and contains up to
+`--top` entries (10 by default).
 
 ## What stays stable
 
