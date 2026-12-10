@@ -211,6 +211,17 @@ a finding is scoped to, or `null` for a row-level (correctness) finding. `min`/`
 as text). `top` is populated only for the `categorical` class and contains up to
 `--top` entries (10 by default).
 
+## Crosswalk from qsv and csvstat
+
+An agent that would reach for qsv or csvstat finds the same answers in one profile, at
+these `--json` locations.
+
+| Idiom | `--json` location |
+|---|---|
+| `qsv headers`, `csvcut -n` | `reading[].letter`, `reading[].header`, `film.columns` |
+| `qsv stats`, `csvstat` | `reading[]`: `class`, `fill_pct`, `nonblank`, `total`, `distinct`, `min`, `max`, `examples` |
+| `qsv frequency`, `csvstat --freq` | `reading[].top`, for the `categorical` class |
+
 ## What stays stable
 
 The JSON keys above, the `class` and `kind` vocabularies, the `group` and `severity`
