@@ -1111,6 +1111,47 @@ fn detect_header(sample: &[csv::StringRecord]) -> usize {
     }
 }
 
+/// The words that name a summary line when a cell holds nothing else.
+const TOTAL_LABELS: [&str; 9] = [
+    "total",
+    "totals",
+    "grand total",
+    "subtotal",
+    "sub-total",
+    "summe",
+    "gesamt",
+    "gesamtsumme",
+    "zwischensumme",
+];
+
+fn is_total_label(cell: &str) -> bool {
+    let label = cell.trim_end_matches(':').trim_end().to_lowercase();
+    TOTAL_LABELS.contains(&label.as_str())
+}
+
+/// The last number on a summary line that stands among the data, or None for a
+/// record. Either the first filled cell is a label such as "Total" and only
+/// numbers follow it, or the first cell is blank, all but two are, and one holds
+/// a number. An unlabeled row needs its first cell blank because a sparse record
+/// has its key filled (Alice,,,42.50).
+fn total_row_value(rec: &csv::StringRecord, width: usize) -> Option<String> {
+    let filled: Vec<&str> = rec
+        .iter()
+        .map(str::trim)
+        .filter(|c| !c.is_empty())
+        .collect();
+    let is_number = |c: &&str| matches!(classify(c), Kind::Int | Kind::Decimal | Kind::Currency);
+    let labeled = filled
+        .split_first()
+        .is_some_and(|(label, rest)| is_total_label(label) && rest.iter().all(is_number));
+    let first_blank = rec.get(0).is_none_or(|c| c.trim().is_empty());
+    let unlabeled = width >= 4 && first_blank && filled.len() <= 2;
+    if !labeled && !unlabeled {
+        return None;
+    }
+    filled.iter().rfind(|c| is_number(c)).map(|c| c.to_string())
+}
+
 /// Observe one data row: fold its cells into the column accumulators and flag
 /// raggedness and total-row signatures. `file_row` is 1-based.
 fn process_row(
@@ -1127,36 +1168,10 @@ fn process_row(
         ragged.push((file_row, rec.len()));
     }
 
-    // Total/summary-row signature: the label (first) column is blank and nearly
-    // all other cells are blank, but at least one numeric cell is filled — a
-    // "Total: $…" line masquerading as data. Requiring the first cell blank is
-    // what separates a real total row from an ordinary sparse record whose key
-    // is filled (Alice,,,42.50).
-    let first_blank = rec.get(0).is_none_or(|c| c.trim().is_empty());
-    let mut blanks = width.saturating_sub(rec.len());
-    let mut sample = String::new();
-    let mut has_number = false;
-    for field in rec.iter() {
-        let t = field.trim();
-        if t.is_empty() {
-            blanks += 1;
-        } else {
-            if sample.is_empty() {
-                sample = t.to_string();
-            }
-            if matches!(classify(field), Kind::Int | Kind::Decimal | Kind::Currency) {
-                has_number = true;
-                sample = t.to_string();
-            }
+    if total_rows.len() < 64 {
+        if let Some(value) = total_row_value(rec, width) {
+            total_rows.push((file_row, value));
         }
-    }
-    if width >= 4
-        && first_blank
-        && has_number
-        && blanks >= width.saturating_sub(2)
-        && total_rows.len() < 64
-    {
-        total_rows.push((file_row, sample));
     }
 
     for (c, field) in rec.iter().enumerate() {

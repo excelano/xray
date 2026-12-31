@@ -160,7 +160,7 @@ render with `!`; structure with `·`.
 | `buried_header` | a preamble/title block sits above the real header row |
 | `ragged_row` | a row's field count differs from the table width (too wide: usually a stray delimiter in an unquoted cell; too short: missing cells or a line break in an unquoted cell) |
 | `multiple_tables` | the file holds more than one table. Stacked: the first header repeated further down, or a different header with values under its names, either below a blank row or sharing a column name with the first. Side by side: headers that repeat across a blank column, the leading one included. Every column figure mixes the tables until they are separated |
-| `total_row` | a pre-aggregated summary line (blank label column, an aggregated value) — not data |
+| `total_row` | a pre-aggregated summary line — not data: a row labeled `Total` (or `Subtotal`, `Grand total`, `Summe`, `Gesamt`) with only numbers after the label, or a nearly blank row with a number and nothing in the first column |
 
 **Type safety** (a naïve cast, parse or comparison will corrupt or miss a value; column-scoped):
 

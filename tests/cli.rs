@@ -93,6 +93,51 @@ fn messy_file_reports_the_expected_hazards() {
     }
 }
 
+fn total_rows(csv: &str) -> Vec<String> {
+    let (out, _) = run_piped(&["--json"], csv.as_bytes());
+    let v: Value = serde_json::from_str(&out).expect("invalid JSON");
+    v["findings"]
+        .as_array()
+        .expect("findings")
+        .iter()
+        .filter(|f| f["kind"] == "total_row")
+        .map(|f| f["subject"].as_str().expect("subject").to_string())
+        .collect()
+}
+
+#[test]
+fn a_row_labeled_total_is_a_total_row_wherever_its_label_stands() {
+    let rows = "id,name,cost,seats\n1,Ledger,$125.50,10\n2,Timecard,$12.25,4\n";
+    for total in [
+        "Total,,$137.75,14",
+        "TOTALS:,,$137.75,",
+        ",Grand total,$137.75,14",
+        "Subtotal,,$137.75,14",
+        "Summe,,$137.75,14",
+    ] {
+        assert_eq!(
+            total_rows(&format!("{rows}{total}\n")),
+            ["total row 4"],
+            "{total}"
+        );
+    }
+    assert_eq!(
+        total_rows("item,cost\nPaper,12\nInk,30\nTotal,42\n"),
+        ["total row 4"]
+    );
+}
+
+#[test]
+fn a_record_that_only_mentions_total_is_data() {
+    for csv in [
+        "vendor,country,cost\nShell,UK,12\nTotal,France,30\nBP,UK,9\n",
+        "name,note,cost\nTotal Wine,,12\nAce,,30\nAlice,,42.50\n",
+        "metric,unit,value\nTotal,,\nMean,,\n",
+    ] {
+        assert!(total_rows(csv).is_empty(), "{csv}");
+    }
+}
+
 #[test]
 fn clean_file_gets_a_clean_bill() {
     let v = profile("fixtures/clean/employees.csv");
