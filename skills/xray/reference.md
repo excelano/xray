@@ -142,7 +142,7 @@ render with `!`; structure with `·`.
 | `no_data` | the input is empty, or a header with nothing under it. Pre-empts every other finding: with no rows there is nothing else to say |
 | `non_utf8` | bytes that are not valid UTF-8 (shown as �); usually a Windows-1252 export — transcode before anything reads it |
 | `buried_header` | a preamble/title block sits above the real header row |
-| `ragged_row` | a row's field count differs from the table width (too wide: usually a stray comma in an unquoted cell; too short: missing cells or a line break in an unquoted cell) |
+| `ragged_row` | a row's field count differs from the table width (too wide: usually a stray delimiter in an unquoted cell; too short: missing cells or a line break in an unquoted cell) |
 | `total_row` | a pre-aggregated summary line (blank label column, an aggregated value) — not data |
 
 **Type safety** (a naïve cast, parse or comparison will corrupt or miss a value; column-scoped):

@@ -1082,6 +1082,42 @@ fn a_ragged_row_is_explained_by_the_way_it_misses_the_width() {
 }
 
 #[test]
+fn a_ragged_row_names_the_delimiter_and_counts_its_fields() {
+    let detail = |delimiter: &str, rows: &str| {
+        let input = format!("id,name,city\n1,Ann,Oslo\n{rows}").replace(',', delimiter);
+        let (stdout, code) = run_piped(&["--json", "--delim", delimiter], input.as_bytes());
+        assert_eq!(code, 0);
+        let v: Value = serde_json::from_str(&stdout).unwrap();
+        v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["kind"] == "ragged_row")
+            .expect("no ragged_row finding")["detail"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    for (delimiter, name) in [
+        (",", "commas"),
+        (";", "semicolons"),
+        ("\t", "tabs"),
+        ("|", "pipes"),
+        ("~", "'~'s"),
+    ] {
+        let detail = detail(delimiter, "2,Bob,Rome,Italy\n");
+        assert!(
+            detail.contains(&format!("likely stray {name} in an unquoted cell")),
+            "detail {detail:?}"
+        );
+    }
+    let one = detail(",", "2\n");
+    assert!(one.contains("has 1 field;"), "detail {one:?}");
+    let two = detail(",", "2,Bob\n");
+    assert!(two.contains("has 2 fields;"), "detail {two:?}");
+}
+
+#[test]
 fn top_sets_categorical_depth_in_human_and_json_output() {
     let mut input = String::from("kind\n");
     for (letter, count) in ('A'..='L').zip((1..=12).rev()) {

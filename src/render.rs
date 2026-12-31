@@ -4,7 +4,7 @@
 //! Human render of the film, reading, and findings registers. Plain text for
 //! now; colour (anstyle/anstream) and --refer / --json layer on later.
 
-use crate::findings::{self, Group};
+use crate::findings::{self, delim_name, Group};
 use crate::resolve::{col_letter, resolve_with_top, Class};
 use crate::scan::Scan;
 use crate::theme::{self, paint};
@@ -41,16 +41,6 @@ fn group(n: usize) -> String {
         out.push(c);
     }
     out
-}
-
-fn delim_name(d: u8) -> String {
-    match d {
-        b',' => "comma".into(),
-        b'\t' => "tab".into(),
-        b';' => "semicolon".into(),
-        b'|' => "pipe".into(),
-        other => format!("{:?}", other as char),
-    }
 }
 
 /// `name` is the short label for the header line; `path` is the input file as
