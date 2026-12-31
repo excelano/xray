@@ -1324,6 +1324,54 @@ fn a_second_header_below_a_blank_row_is_a_stacked_table() {
 }
 
 #[test]
+fn a_different_header_can_start_a_stacked_table_without_a_blank_row() {
+    for input in [
+        "Dept,Apps,Cost\nFire,3,10\nVendor,Count,Rate\nAcme,9,1.5\n",
+        "Dept,2024,2025\nFire,3,10\nVendor,2024,2025\nAcme,9,1\n",
+    ] {
+        let details = table_details(&refer_on("adjacent.csv", input));
+        assert_eq!(details.len(), 1, "{input:?}: {details:?}");
+        assert!(
+            details[0].contains("another header at row 3"),
+            "{input:?}: {details:?}"
+        );
+    }
+}
+
+#[test]
+fn a_stacked_table_can_have_years_as_column_names() {
+    for input in [
+        "Dept,2024,2025\nFire,3,10\n\nVendor,2024,2025\nAcme,9,1\n",
+        "Dept,Apps,Cost\nFire,3,10\n\nVendor,2024,2025\nAcme,9,1\n",
+    ] {
+        let details = table_details(&refer_on("years.csv", input));
+        assert_eq!(details.len(), 1, "{input:?}: {details:?}");
+        assert!(
+            details[0].contains("another header at row 4"),
+            "{input:?}: {details:?}"
+        );
+    }
+}
+
+#[test]
+fn data_and_section_titles_do_not_start_a_stacked_table() {
+    for input in [
+        "Dept,Apps,Cost\nFire,3,10\nAcme,9,1.5\nEMS,4,11\n",
+        "Dept,Apps,Cost\nFire,3,10\nContractors,,\nAcme,9,1.5\n",
+        "Name,Role,Rate\nAnn,Dev,100\nBob,PM,pending\nCy,Dev,120\n",
+        "Name,Rate,Hours\nAnn,100,8\nBob,pending,\nCy,120,9\n",
+        "Name,Active,Paid\nAnn,Y,N\nBob,N,Y\nCy,1,0\n",
+        "Dept,Apps,Cost\nFire,3,10\nAcme,Pending,Review\n\nEMS,4,11\n",
+        "Dept,Apps,Cost\nFire,3,10\nAcme,2024,2025\nEMS,4,11\n",
+        "Name,Start,End\nAnn,2022,2023\n\nBob,2024,2025\nCy,2025,2026\n",
+        "A,B,C\n1,2,3\n\n2023,2024,2025\n4,5,6\n",
+    ] {
+        let details = table_details(&refer_on("data.csv", input));
+        assert!(details.is_empty(), "{input:?}: {details:?}");
+    }
+}
+
+#[test]
 fn a_blank_row_inside_one_table_does_not_make_two() {
     for input in [
         "Name,Role,Rate\nAnn,Dev,100\n,,\nBob,PM,120\n",
@@ -1497,6 +1545,15 @@ fn a_repeated_header_is_a_stacked_table_without_a_blank_row() {
     // One column wide, a repeat is only a value.
     let v = refer_on("single.csv", "Dept\nFire\nDept\n");
     assert!(table_details(&v).is_empty());
+
+    // A repeated header with years isn't evidence for a new header above it.
+    let input = "Dept,2024,2025\nFire,3,10\nEMS,Pending,Review\nDept,2024,2025\nParks,4,11\n";
+    let details = table_details(&refer_on("repeated.csv", input));
+    assert_eq!(details.len(), 1, "{details:?}");
+    assert!(
+        details[0].contains("row 4 repeats the header"),
+        "{details:?}"
+    );
 }
 
 #[test]
