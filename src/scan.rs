@@ -239,6 +239,87 @@ pub fn is_float_noise(s: &str) -> bool {
     }
 }
 
+/// Whether a cell stacks several values on separate lines rather than holding
+/// wrapped prose or an address: every line is short and has the same shape, and
+/// the shape has a digit in it or repeats three times.
+fn is_value_list(cell: &str) -> bool {
+    if !cell.contains(['\n', '\r']) {
+        return false;
+    }
+    let lines: Vec<&str> = cell
+        .split(['\n', '\r'])
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect();
+    let Some((first, rest)) = lines.split_first() else {
+        return false;
+    };
+    let shape = line_shape(first);
+    !rest.is_empty()
+        && lines.iter().all(|l| l.chars().count() <= 40)
+        && rest.iter().all(|l| line_shape(l) == shape)
+        && (shape.contains('9') || lines.len() >= 3)
+}
+
+/// A line with each run of letters as `a` and each number as `9`, grouping and
+/// decimals included: `MA-4400` is `a-9`, `$1,200.50` is `$9`.
+fn line_shape(line: &str) -> String {
+    let mut shape = String::new();
+    for c in line.chars() {
+        let class = match c {
+            c if c.is_ascii_digit() => '9',
+            ',' | '.' if shape.ends_with('9') => '9',
+            c if c.is_alphabetic() => 'a',
+            c => c,
+        };
+        if !(matches!(class, 'a' | '9') && shape.ends_with(class)) {
+            shape.push(class);
+        }
+    }
+    shape
+}
+
+/// An HTML entity (`&amp;`, `&#x2013;`) or a backslash before a quote or `$`,
+/// left behind by a web or script export. In a Windows path the backslash is
+/// a separator.
+fn has_leftover_escapes(cell: &str) -> bool {
+    let is_path = cell.starts_with(r"\\") || cell.contains(r":\");
+    let escaped = [r"\'", "\\\"", r"\$"].iter().any(|e| cell.contains(e));
+    (escaped && !is_path)
+        || cell
+            .split('&')
+            .skip(1)
+            .filter_map(|after| after.split_once(';'))
+            .any(|(name, _)| is_entity(name))
+}
+
+fn is_entity(name: &str) -> bool {
+    match name.strip_prefix('#') {
+        Some(code) => {
+            let (digits, radix) = match code.strip_prefix(['x', 'X']) {
+                Some(hex) => (hex, 16),
+                None => (code, 10),
+            };
+            !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix))
+        }
+        None => matches!(
+            name,
+            "amp"
+                | "lt"
+                | "gt"
+                | "quot"
+                | "apos"
+                | "nbsp"
+                | "ndash"
+                | "mdash"
+                | "lsquo"
+                | "rsquo"
+                | "ldquo"
+                | "rdquo"
+        ),
+    }
+}
+
 /// Running accumulator for one column.
 pub struct Column {
     pub header: String,
@@ -266,6 +347,26 @@ pub struct Column {
     pub padded: usize,
     pub pad_example: Option<String>,
     pub dates: DateTally,
+    /// Cells packing a list of values onto separate lines.
+    pub multi_value: Tally,
+    /// Cells still holding HTML entities or backslash escapes.
+    pub escaped: Tally,
+}
+
+/// How many cells showed something, and the first that did.
+#[derive(Default)]
+pub struct Tally {
+    pub count: usize,
+    pub example: String,
+}
+
+impl Tally {
+    fn add(&mut self, cell: &str) {
+        if self.count == 0 {
+            self.example = cell.to_string();
+        }
+        self.count += 1;
+    }
 }
 
 /// What the date cells of a column agree on, and the first cell that settles
@@ -309,6 +410,8 @@ impl Column {
             padded: 0,
             pad_example: None,
             dates: DateTally::default(),
+            multi_value: Tally::default(),
+            escaped: Tally::default(),
         }
     }
 
@@ -327,6 +430,13 @@ impl Column {
         if trimmed.len() != raw.len() {
             self.padded += 1;
             self.pad_example.get_or_insert_with(|| raw.to_string());
+        }
+
+        if is_value_list(trimmed) {
+            self.multi_value.add(trimmed);
+        }
+        if has_leftover_escapes(trimmed) {
+            self.escaped.add(trimmed);
         }
 
         let kind = classify(raw);

@@ -576,6 +576,35 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
             }
         }
 
+        if col.escaped.count > 0 {
+            let n = col.escaped.count;
+            out.push(Finding {
+                group: Group::TypeSafety,
+                kind: "escaped_text",
+                column: at.clone(),
+                subject: format!("{name} holds escaped text"),
+                detail: format!(
+                    "{n} cell{} with HTML entities or backslash escapes, like {} — decode before comparing or showing the text",
+                    if n == 1 { "" } else { "s" },
+                    quoted(&col.escaped.example),
+                ),
+            });
+        }
+        if col.multi_value.count > 0 {
+            let n = col.multi_value.count;
+            out.push(Finding {
+                group: Group::Structure,
+                kind: "multi_value_cell",
+                column: at.clone(),
+                subject: format!("{name} packs several values into a cell"),
+                detail: format!(
+                    "{n} cell{} with one value per line, like {} — a count or join sees one value",
+                    if n == 1 { "" } else { "s" },
+                    quoted(&col.multi_value.example),
+                ),
+            });
+        }
+
         // schema notes
         let distinct = col.distinct_count();
         let id_like = r.class == Class::LeadingZero || is_id_header(&col.header);
@@ -807,6 +836,8 @@ pub fn referral(scan: &Scan, path: Option<&str>) -> Vec<Referral> {
     let mut long_id: Vec<String> = Vec::new();
     let mut padded: Vec<(String, String)> = Vec::new();
     let mut cased: Vec<String> = Vec::new();
+    let mut escaped: Vec<String> = Vec::new();
+    let mut packed: Vec<String> = Vec::new();
     let mut trapped = false;
     for (i, col) in scan.columns.iter().enumerate() {
         let r = resolve(col);
@@ -814,6 +845,12 @@ pub fn referral(scan: &Scan, path: Option<&str>) -> Vec<Referral> {
         let addr = address(&col.header, &letter);
         let label = col_name(&col.header, &letter);
 
+        if col.escaped.count > 0 {
+            escaped.push(label.clone());
+        }
+        if col.multi_value.count > 0 {
+            packed.push(label.clone());
+        }
         match r.class {
             Class::Currency => {
                 trapped = true;
@@ -922,6 +959,24 @@ pub fn referral(scan: &Scan, path: Option<&str>) -> Vec<Referral> {
             trigger: format!("{} case variants", cased.join(", ")),
             tool: "xled",
             action: "choose the spelling, then normalize with s/// or upper()/lower()".into(),
+            command: None,
+        });
+    }
+    if !escaped.is_empty() {
+        refs.push(Referral {
+            trigger: format!("{} escaped text", escaped.join(", ")),
+            tool: "xled",
+            action: "replace each entity or escape with the character it stands for".into(),
+            command: None,
+        });
+    }
+    // No command: columns packed in step pair up line by line, and exploding
+    // one of them alone would break the pairs.
+    if !packed.is_empty() {
+        refs.push(Referral {
+            trigger: format!("{} multi-value cells", packed.join(", ")),
+            tool: "xshape",
+            action: "explode on the line break, one row per value".into(),
             command: None,
         });
     }

@@ -1348,3 +1348,71 @@ fn headers_repeated_across_a_blank_column_are_side_by_side_tables() {
     let v = refer_on("spacer.csv", "a,b,,c,a\n1,2,,3,4\n");
     assert!(table_details(&v).is_empty());
 }
+
+#[test]
+fn a_cell_holding_a_list_of_values_is_flagged_and_goes_to_xshape() {
+    let v = profile_with(&["--json", "--refer", "fixtures/messy/packed_cells.csv"]);
+    let detail = finding(&v, "multi_value_cell", "B")["detail"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(detail.contains("2 cells"), "detail {detail:?}");
+    assert!(detail.contains("MA-4400⏎MA-4401"), "detail {detail:?}");
+    let refer = referrals(&v)
+        .iter()
+        .find(|r| r["tool"] == "xshape")
+        .expect("no xshape referral");
+    assert!(refer["trigger"].as_str().unwrap().contains("Contracts (B)"));
+    // A second packed column may pair with the first line by line, and
+    // exploding one alone would break the pairs.
+    assert!(refer["command"].is_null());
+}
+
+#[test]
+fn a_line_break_in_prose_or_an_address_is_not_a_list() {
+    for cell in [
+        "Called back.\nWill renew in 2027.",
+        "12 Main St\nAustin TX 78701",
+        "first draft\nsecond pass",
+        "MA-4400\n",
+    ] {
+        let v = refer_on("prose.csv", &format!("id,note\n1,\"{cell}\"\n2,x\n"));
+        assert!(
+            !kinds(&v).contains(&"multi_value_cell".to_string()),
+            "{cell:?} read as a list"
+        );
+    }
+}
+
+#[test]
+fn leftover_escaping_is_flagged() {
+    let v = profile_with(&["--json", "--refer", "fixtures/messy/packed_cells.csv"]);
+    let detail = finding(&v, "escaped_text", "C")["detail"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(detail.contains("2 cells"), "detail {detail:?}");
+    assert!(detail.contains("Terms &amp; pricing"), "detail {detail:?}");
+    assert!(command_for(&v, "escaped text").is_null());
+
+    for (cell, flagged) in [
+        ("&#x2013;", true),
+        ("&#39;", true),
+        ("&nbsp;", true),
+        (r"\$500", true),
+        ("AT&T; Verizon", false),
+        ("Tom & Jerry", false),
+        ("R&D", false),
+        ("&#;", false),
+        (r"C:\$Recycle.Bin", false),
+        (r"\\server\$share", false),
+        ("It’s “fine” – really", false),
+    ] {
+        let v = refer_on("esc.csv", &format!("id,note\n1,{cell}\n2,x\n"));
+        assert_eq!(
+            kinds(&v).contains(&"escaped_text".to_string()),
+            flagged,
+            "{cell:?}"
+        );
+    }
+}
