@@ -1416,6 +1416,9 @@ fn leftover_escaping_is_flagged() {
         ("caf&eacute;", true),
         ("&copy; 2026", true),
         (r"\$500", true),
+        // In a regular expression the backslash belongs.
+        (r"^a\$", false),
+        (r"^\$\d+", false),
         ("AT&T; Verizon", false),
         ("Tom & Jerry", false),
         ("R&D", false),
@@ -1443,4 +1446,28 @@ fn a_file_xled_cannot_read_gets_no_command() {
     std::fs::remove_dir_all(&dir).unwrap();
     assert!(kinds(&v).contains(&"non_utf8".to_string()));
     assert!(command_for(&v, "currency text").is_null());
+}
+
+#[test]
+fn a_count_of_one_is_singular() {
+    let (stdout, code) = run_piped(&["--color", "never"], b"a\n1\n");
+    assert_eq!(code, 0);
+    assert!(stdout.contains("  1 column × 1 row   "), "{stdout}");
+    let (stdout, _) = run_piped(&["--color", "never"], b"a,b\n1,2\n3,4\n");
+    assert!(stdout.contains("  2 columns × 2 rows   "), "{stdout}");
+
+    let error = |input: &str| {
+        let dir = std::env::temp_dir().join(format!("xray-{}-one", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("one.csv");
+        std::fs::write(&file, input).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_xray"))
+            .args(["--header", "9", file.to_str().unwrap()])
+            .output()
+            .unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        String::from_utf8(out.stderr).unwrap()
+    };
+    assert!(error("a\n").contains("(only 1 row in view)"));
+    assert!(error("a\n1\n").contains("(only 2 rows in view)"));
 }

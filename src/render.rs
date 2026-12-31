@@ -92,9 +92,11 @@ pub fn render(name: &str, path: Option<&str>, scan: &Scan, refer: bool, top: usi
         ),
     };
     out.push_str(&format!(
-        "  {} columns × {} rows       {}       {}\n",
+        "  {} column{} × {} row{}       {}       {}\n",
         scan.columns.len(),
+        if scan.columns.len() == 1 { "" } else { "s" },
         group(scan.data_rows),
+        if scan.data_rows == 1 { "" } else { "s" },
         header_desc,
         human_size(scan.bytes),
     ));

@@ -166,7 +166,7 @@ render with `!`; structure with `·`.
 | `mixed_bool` | a boolean column mixing spelling families — normalize before logic |
 | `case_variant` | a text column holding values that differ only in case (`Active` / `active`), padding set aside — a group-by or join splits them. An id-named column and a value holding a digit are left out, since case-sensitive keys differ by case on purpose |
 | `whitespace_pad` | values with leading or trailing whitespace, any class — an equality test or join misses them |
-| `escaped_text` | cells holding HTML entities (`&amp;`, `&#39;`) or a backslash before a quote or `$` — the text will not match its clean spelling. Curly quotes and dashes are ordinary text and do not count |
+| `escaped_text` | cells holding HTML entities (`&amp;`, `&#39;`) or a backslash before a quote or a dollar amount (`\$500`) — the text will not match its clean spelling. Curly quotes and dashes are ordinary text and do not count |
 | `non_iso_date` | day/month dates in a proven order — a reader assuming the other order swaps day and month or rejects the cell |
 | `ambiguous_date` | day/month dates where no part is over 12, so every value reads both ways — confirm the layout at the source |
 | `mixed_date_format` | ISO beside day/month dates, or cells proving both orders — usually two sources merged |

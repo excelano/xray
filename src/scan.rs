@@ -277,12 +277,17 @@ fn line_shape(line: &str) -> String {
     shape
 }
 
-/// An HTML entity (`&amp;`, `&#x2013;`) or a backslash before a quote or `$`,
-/// left behind by a web or script export. In a Windows path the backslash is
-/// a separator.
+/// An HTML entity (`&amp;`, `&#x2013;`) or a backslash before a quote or a
+/// dollar amount, left behind by a web or script export. In a Windows path the
+/// backslash is a separator, and a `\$` with no digit after it is a regular
+/// expression's.
 fn has_leftover_escapes(cell: &str) -> bool {
     let is_path = cell.starts_with(r"\\") || cell.contains(r":\");
-    let escaped = [r"\'", "\\\"", r"\$"].iter().any(|e| cell.contains(e));
+    let escaped = [r"\'", "\\\""].iter().any(|e| cell.contains(e))
+        || cell
+            .split(r"\$")
+            .skip(1)
+            .any(|after| after.starts_with(|c: char| c.is_ascii_digit()));
     (escaped && !is_path)
         || cell
             .split('&')
@@ -975,7 +980,10 @@ pub fn scan<R: Read>(
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
                     if n > last {
-                        format!("--header {n} is past the last row (only {last} rows in view)")
+                        format!(
+                            "--header {n} is past the last row (only {last} row{} in view)",
+                            if last == 1 { "" } else { "s" }
+                        )
                     } else {
                         format!("--header {n} is a blank line")
                     },
