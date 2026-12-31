@@ -712,8 +712,7 @@ impl RowCounter {
     }
 }
 
-/// Watches the data rows for a second table stacked under the first: the same
-/// header again, or a different one below a blank row.
+/// Watches for a repeated header or a new header over a row of data.
 struct StackWatch {
     /// The filled cells of the first header.
     header: Vec<String>,
@@ -721,8 +720,8 @@ struct StackWatch {
     last_row: usize,
     seen_data: bool,
     after_gap: bool,
-    /// A row that could be a header, waiting for the row under it.
-    candidate: Option<(usize, csv::StringRecord)>,
+    /// Row number, possible header, and whether a gap preceded it.
+    candidate: Option<(usize, csv::StringRecord, bool)>,
     found: Vec<StackedHeader>,
 }
 
@@ -747,28 +746,31 @@ impl StackWatch {
     }
 
     fn observe(&mut self, row: usize, rec: &csv::StringRecord) {
-        self.after_gap |= row > self.last_row + 1;
-        self.last_row = row;
-        if rec.iter().all(|c| c.trim().is_empty()) {
+        let blank = rec.iter().all(|c| c.trim().is_empty());
+        if blank || row > self.last_row + 1 {
             self.after_gap = true;
             self.candidate = None;
+        }
+        self.last_row = row;
+        if blank {
             return;
         }
-        if let Some((at, header)) = self.candidate.take() {
-            if self.heads(&header, rec) {
+        let repeat = self.seen_data && self.header.len() >= 2 && self.repeats_header(rec);
+        if let Some((at, header, after_gap)) = self.candidate.take() {
+            if !repeat && self.heads(&header, rec, after_gap) {
                 self.found.push(StackedHeader {
                     row: at,
                     repeat: false,
                 });
             }
         }
-        if self.seen_data && self.header.len() >= 2 && self.repeats_header(rec) {
+        if repeat {
             self.found.push(StackedHeader { row, repeat: true });
-        } else if self.after_gap && self.seen_data && could_be_header(rec) {
-            self.candidate = Some((row, rec.clone()));
+        } else if self.seen_data && self.could_be_header(rec) {
+            self.candidate = Some((row, rec.clone(), self.after_gap));
         }
         // A lone cell after the gap may be the next table's title.
-        self.after_gap &= filled(rec) == 1;
+        self.after_gap = self.after_gap && filled(rec) == 1;
         self.seen_data = true;
     }
 
@@ -780,16 +782,58 @@ impl StackWatch {
             && cells.next().is_none()
     }
 
-    /// Whether text cells sit over values that are not text. One such column
-    /// could be a stray value in a row of the same table, so it counts only
-    /// when the row is also a different width from the first header.
-    fn heads(&self, header: &csv::StringRecord, below: &csv::StringRecord) -> bool {
+    /// Adjacent, distinct labels with at least one text cell. Without a gap,
+    /// accept years only where the first table used the same column names.
+    fn could_be_header(&self, rec: &csv::StringRecord) -> bool {
+        const PLACEHOLDERS: [&str; 8] =
+            ["tbd", "tbn", "tba", "n/a", "none", "null", "unknown", "-"];
+        let mut cells = rec.iter().map(str::trim).skip_while(|c| c.is_empty());
+        let mut has_text = false;
+        let mut count = 0;
+        for cell in cells.by_ref().take_while(|c| !c.is_empty()) {
+            match classify(cell) {
+                Kind::Text => has_text = true,
+                Kind::Bool => {}
+                Kind::Int if is_year(cell) => {
+                    if !self.after_gap && self.header.get(count).is_none_or(|h| h != cell) {
+                        return false;
+                    }
+                }
+                _ => return false,
+            }
+            count += 1;
+        }
+        if !has_text || count < 2 || cells.any(|c| !c.is_empty()) {
+            return false;
+        }
+        let names = names(rec.iter());
+        !names.iter().any(|n| PLACEHOLDERS.contains(&n.as_str()))
+            && names.iter().collect::<HashSet<_>>().len() == names.len()
+    }
+
+    /// Without a gap, require two labels over typed values. A single change
+    /// could be a stray value, even in a partially filled row.
+    fn heads(
+        &self,
+        header: &csv::StringRecord,
+        below: &csv::StringRecord,
+        after_gap: bool,
+    ) -> bool {
         let over_values = header
             .iter()
             .zip(below.iter())
             .filter(|(h, b)| {
-                let (over, under) = (classify(h), classify(b));
-                !h.trim().is_empty() && !b.trim().is_empty() && under != Kind::Text && under != over
+                let (h, b) = (h.trim(), b.trim());
+                let under = classify(b);
+                if h.is_empty() || under == Kind::Text {
+                    return false;
+                }
+                // A year label and the count below it can both be integers.
+                if is_year(h) {
+                    return !is_year(b);
+                }
+                let over = classify(h);
+                under != over && (after_gap || over == Kind::Text)
             })
             .count();
         let first_width = if self.header.is_empty() {
@@ -797,7 +841,7 @@ impl StackWatch {
         } else {
             self.header.len()
         };
-        over_values >= 2 || (over_values == 1 && filled(header) != first_width)
+        over_values >= 2 || (after_gap && over_values == 1 && filled(header) != first_width)
     }
 }
 
@@ -808,20 +852,8 @@ fn names<'a>(cells: impl Iterator<Item = &'a str>) -> Vec<String> {
         .collect()
 }
 
-/// Two or more adjacent cells of distinct text, none of them a placeholder.
-fn could_be_header(rec: &csv::StringRecord) -> bool {
-    const PLACEHOLDERS: [&str; 8] = ["tbd", "tbn", "tba", "n/a", "none", "null", "unknown", "-"];
-    let names = names(rec.iter());
-    let filled_at: Vec<usize> = (0..rec.len())
-        .filter(|&i| !rec[i].trim().is_empty())
-        .collect();
-    names.len() >= 2
-        && filled_at[filled_at.len() - 1] - filled_at[0] + 1 == names.len()
-        && names
-            .iter()
-            .all(|n| matches!(classify(n), Kind::Text | Kind::Bool))
-        && !names.iter().any(|n| PLACEHOLDERS.contains(&n.as_str()))
-        && names.iter().collect::<HashSet<_>>().len() == names.len()
+fn is_year(cell: &str) -> bool {
+    cell.len() == 4 && matches!(cell.parse::<u16>(), Ok(1900..=2099))
 }
 
 /// The whole-file reading produced by one streaming pass.
