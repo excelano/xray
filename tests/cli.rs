@@ -748,6 +748,50 @@ fn currency_command(v: &Value) -> String {
 }
 
 #[test]
+fn a_tab_file_names_its_delimiter_unless_the_extension_does() {
+    // xled assumes a tab for `.tsv` alone; under any other name it would split
+    // on commas and find no such column.
+    let contents = "id\tamt\n1\t$5.00\n2\t$6.50\n";
+    let txt = currency_command(&refer_on("tab.txt", contents));
+    assert!(
+        txt.starts_with(r"xled -d '\t' '[amt] s/[$,]//g' "),
+        "command {txt:?}"
+    );
+    let tsv = currency_command(&refer_on("tab.tsv", contents));
+    assert!(
+        tsv.starts_with("xled '[amt] s/[$,]//g' "),
+        "command {tsv:?}"
+    );
+}
+
+#[test]
+fn the_human_referral_prints_every_line_of_a_command() {
+    let path = "fixtures/messy/titled_spend.csv";
+    let (plain, code) = run(&["--color", "never", path]);
+    assert_eq!(code, 0);
+    assert!(!plain.contains("REFERRAL"), "unasked referral:\n{plain}");
+
+    let (stdout, code) = run(&["--color", "never", "--refer", path]);
+    assert_eq!(code, 0);
+    let (_, referral) = stdout
+        .split_once("\nREFERRAL\n")
+        .unwrap_or_else(|| panic!("no REFERRAL section:\n{stdout}"));
+    let line = referral
+        .lines()
+        .position(|l| l.contains("currency text") && l.contains("→ xled"))
+        .unwrap_or_else(|| panic!("no currency referral:\n{referral}"));
+    let command: Vec<&str> = referral.lines().skip(line + 1).take(3).collect();
+    assert_eq!(
+        command,
+        [
+            "    xled -d ';' --no-header '4:$ crop",
+            "    1 header",
+            &format!("    [Amount] s/[$,]//g' {path}"),
+        ]
+    );
+}
+
+#[test]
 fn a_quote_in_a_header_does_not_break_the_command() {
     let v = refer_on("quote.csv", "Name,Vendor's Cost\nA,\"$1,000\"\nB,$20\n");
     let cmd = currency_command(&v);
@@ -963,6 +1007,34 @@ fn a_dated_time_reads_as_a_date_but_gets_no_command() {
     assert_eq!(column(&v, "A")["class"], "date");
     assert!(kinds(&v).contains(&"non_iso_date".to_string()));
     assert!(command_for(&v, "M/D/Y").is_null());
+}
+
+#[test]
+fn a_month_first_column_converts_month_first() {
+    let v = refer_on("due.csv", "id,due\n1,03/25/2024\n2,04/30/2024\n");
+    let cmd = command_for(&v, "due (B)");
+    let cmd = cmd.as_str().expect("no command for a proven layout");
+    assert!(
+        cmd.starts_with("xled '[due] = date([due], \"M/D/YYYY\")' "),
+        "command {cmd:?}"
+    );
+}
+
+#[test]
+fn a_cell_missing_from_a_short_row_counts_as_blank() {
+    let (stdout, code) = run_piped(
+        &["--json"],
+        b"id,name,city\n1,Ann,Oslo\n2,Bob\n3\n4,Dee,Rome\n",
+    );
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(v["film"]["ragged_rows"], 2);
+    for (letter, nonblank, fill) in [("A", 4, 100), ("B", 3, 75), ("C", 2, 50)] {
+        let col = column(&v, letter);
+        assert_eq!(col["total"], 4, "column {letter}");
+        assert_eq!(col["nonblank"], nonblank, "column {letter}");
+        assert_eq!(col["fill_pct"], fill, "column {letter}");
+    }
 }
 
 #[test]
