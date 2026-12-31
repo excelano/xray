@@ -149,9 +149,10 @@ that is the discipline xled and xql rely on. The consequences to internalize:
   (`23-Oct-26`) or puts the year first (`2026/10/23`) reads one way and is only not ISO.
 
 Currency (`$1,200.00`) is reported as `text · currency`, not a number — the `$` and
-thousands commas make it a string until xled strips them. A comma that may be a decimal
-mark (`99,50`, `1.234,56`) lands in the same class with no command: confirm which it is
-before stripping, because removing a decimal comma turns `99,50` into `9950`. When xray
+thousands commas make it a string until xled strips them. European numbers (`1.234,50`)
+read as `text · decimal comma`, and in a file that has them `1.234` means 1234. In a
+comma-separated file, `99,50` alone stays `text · currency` with no command: confirm that
+the comma is a decimal mark first, because removing it turns `99,50` into `9950`. When xray
 flags float-precision noise (`449.29999999999995`), that is an already-damaged value, not
 xray's rounding.
 

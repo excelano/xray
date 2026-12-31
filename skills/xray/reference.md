@@ -84,6 +84,7 @@ is nothing to hand off.
 | pre-aggregated row *n* | xled | crop past the summary line before aggregating | — |
 | *n* ragged rows | xled | repair the stray delimiters (rows too wide) or restore the missing cells (rows too short); later addresses depend on the width | — |
 | *col* is currency text | xled | strip the formatting before any math | `xled '[col] s/[$,]//g' file.csv`, when every comma groups digits; none when one may be a decimal mark (`99,50`), where the action is to confirm that first |
+| *col* is written with decimal commas | xled | drop the thousands separators and turn the comma into a point | `xled '[col] s/[^0-9,+-]//g` ⏎ `[col] s/,/./' file.csv`, when every cell is a number; none when stray values such as `n/a` would be emptied |
 | *col* is D/M/Y dates (or M/D/Y, `D MMM YYYY`, `YYYY/M/D` and the like) | xled | convert to ISO with `date()` under that layout | `xled '[col] = date([col], "D/M/YYYY")' file.csv`, when one layout, one separator and one year width read every cell, none carries a time, and the column has a name |
 | *col* reads D/M or M/D | xled | confirm the layout at the source, then convert with `date()` | — |
 | *col* mixes date layouts | xled | separate the layouts first; `date()` reads one at a time | — |
@@ -131,12 +132,19 @@ The `class` (the stable JSON value) and its human label:
 | `long_id` | `text · long-id` | an all-digit run of 16+ digits — exceeds exact numeric range, so it stays text and reports null min/max |
 | `scientific` | `text · e-notation` | `1.23E+15`: what Excel makes of a long number on export. It parses as a float, which is the trap — the dropped digits are not in the file. Flagged `digits lost`, null min/max |
 | `currency` | `text · currency` | `$` and thousands-comma money — text until de-currencied; may flag `float-noise` |
+| `decimal_comma` | `text · decimal comma` (or `text · decimal comma · MIXED`) | numbers with a decimal comma, with dots or spaces between thousands and a currency sign or code at either end (`1.234,50 €`). See the rule below; null min/max |
 | `bool` | `bool` (or `bool · mixed-repr`, `bool · MIXED`) | boolean-valued; `mixed-repr` when more than one spelling family appears (Y/N vs yes/no vs true/false); `MIXED` when stray non-boolean values (`NA`, `Unknown`) contaminate the column |
 | `date` | `date` (or `date · D/M/Y`, `date · M/D/Y`, `date · D/M or M/D`, `date · D MMM YYYY` and other single-reading layouts, `date · mixed layouts`, plus `· MIXED`) | ISO dates (`2026-10-23`), or day/month dates with a trailing year (`23/10/2026`, `5.3.2026`, `1-2-2026`; a two-digit year only after `/`), or dates that spell the month or put the year first (`23 Oct 2026`, `23-Oct-26`, `Oct 23, 2026`, `2026/10/23`), each optionally followed by a time. The day has to exist in its month, 29 February only in a leap year, so `31/02/2026` or `2025-02-29` counts as text. The layout comes from the cells: a first part over 12 proves day-first, a second part over 12 proves month-first, neither leaves it ambiguous. `MIXED` when stray non-date values contaminate the column |
 | `int` | `int` (or `int · MIXED`) | integers; `MIXED` when a few non-numeric values (`n/a`, a lone `$5`) contaminate the column |
 | `decimal` | `decimal` (or `decimal · MIXED`) | real numbers; `MIXED` as for `int` |
 | `categorical` | `text · categorical` | low-cardinality text; detail shows the top values with counts, up to `--top` (default 4 in the human render) |
 | `text` | `text` | free text |
+
+A decimal comma is read from evidence. `1.234,50` or `99,50 €` proves it in any file, and
+`99,50` proves it in a file whose delimiter is not a comma. One column that proves it
+settles the file's other columns, so `1.234` beside such a column is 1234, not 1.234. A
+column with a decimal point in any cell (`12.5`, `1,200.50`) is never read this way. With
+no proof in the file, `1.234` reads as `decimal` and `1,234` as `currency`.
 
 ## Findings taxonomy
 
@@ -162,6 +170,7 @@ render with `!`; structure with `·`.
 | `long_id` | a 16+-digit numeric ID — exceeds exact number range, keep as text |
 | `scientific_notation` | values in E-notation — Excel's export form for a long number; an ID here is unrecoverable |
 | `currency_text` | `$`/comma currency (optionally plus float-precision noise) — de-currency before math. Names a cell such as `99,50` or `1.234,56` when its comma may be a decimal mark, which stripping would corrupt |
+| `decimal_comma` | numbers written with a decimal comma, or with dots between thousands in a file that uses decimal commas — a cast rejects them or reads `1.234` a thousand times too small |
 | `mixed_type` | a numeric-dominant column with stray non-numeric values (`num()` skips them), a date column with stray non-date values, or a boolean-dominant column with stray non-boolean sentinels |
 | `mixed_bool` | a boolean column mixing spelling families — normalize before logic |
 | `case_variant` | a text column holding values that differ only in case (`Active` / `active`), padding set aside — a group-by or join splits them. An id-named column and a value holding a digit are left out, since case-sensitive keys differ by case on purpose |

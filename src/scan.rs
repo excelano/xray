@@ -306,6 +306,101 @@ fn commas_group_digits(s: &str) -> bool {
         && last.len() == 3
 }
 
+/// What a number says about the decimal mark of the column it is in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum CommaReading {
+    /// Only a decimal comma explains it: `1.234,50`, `99,50 €`.
+    Clear,
+    /// A decimal comma where commas do not separate the cells: `99,50`. In a
+    /// comma-separated file it could be a pair of values.
+    Likely,
+    /// `1.234`: thousands if the file writes decimal commas.
+    DotGrouped,
+    /// Reads the same either way, or could be read both ways: `12`, `1,234`.
+    Neutral,
+    /// Written with a decimal point: `12.5`, `1,234.50`.
+    Point,
+}
+
+/// Read `s` (already trimmed) as a number that may have a decimal comma, dots
+/// or spaces between thousands, and a currency sign or code at either end.
+fn comma_reading(s: &str) -> Option<CommaReading> {
+    if s.len() > 40 {
+        return None;
+    }
+    const MARKS: [&str; 6] = ["€", "£", "$", "kr", "zł", "Kč"];
+    let is_mark =
+        |m: &str| MARKS.contains(&m) || (m.len() == 3 && m.bytes().all(|b| b.is_ascii_uppercase()));
+    let unsigned = |t: &'_ str| t.trim_start_matches(['+', '-']).len();
+    let bare = &s[s.len() - unsigned(s)..];
+    let start = bare.find(|c: char| c.is_ascii_digit())?;
+    let end = bare.rfind(|c: char| c.is_ascii_digit())? + 1;
+    let before = bare[..start].trim_end_matches(['+', '-']).trim();
+    let after = bare[end..].trim();
+    if !(before.is_empty() || is_mark(before)) || !(after.is_empty() || is_mark(after)) {
+        return None;
+    }
+    let marked = [before, after].iter().any(|m| !m.is_empty() && *m != "$");
+    let number = &bare[start..end];
+
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    let (whole, fraction) = match number.split_once(',') {
+        Some((whole, fraction)) => (whole, Some(fraction)),
+        None => (number, None),
+    };
+    let separator = whole.chars().find(|c| !c.is_ascii_digit());
+    let grouped = separator
+        .filter(|c| matches!(c, '.' | ' ' | '\u{a0}' | '\u{202f}'))
+        .is_some_and(|sep| {
+            let mut groups = whole.split(sep);
+            let first = groups.next().unwrap_or_default();
+            digits(first)
+                && first.len() <= 3
+                && !first.starts_with('0')
+                && groups.all(|g| g.len() == 3 && digits(g))
+        });
+    if (grouped || digits(whole)) && fraction.is_none_or(digits) {
+        return Some(match fraction {
+            Some(_) if grouped => CommaReading::Clear,
+            Some(f) if f.len() == 3 && whole.len() <= 3 && !whole.starts_with('0') => {
+                CommaReading::Neutral
+            }
+            Some(_) if marked => CommaReading::Clear,
+            Some(_) => CommaReading::Likely,
+            None if separator == Some('.') => CommaReading::DotGrouped,
+            None => CommaReading::Neutral,
+        });
+    }
+    let without_commas: String = number.chars().filter(|&c| c != ',').collect();
+    is_plain_decimal(&without_commas).then_some(CommaReading::Point)
+}
+
+/// How many cells of a column gave each `CommaReading`.
+#[derive(Default)]
+struct CommaTally {
+    clear: usize,
+    likely: usize,
+    dot_grouped: usize,
+    neutral: usize,
+    point: usize,
+}
+
+impl CommaTally {
+    fn add(&mut self, reading: CommaReading) {
+        *match reading {
+            CommaReading::Clear => &mut self.clear,
+            CommaReading::Likely => &mut self.likely,
+            CommaReading::DotGrouped => &mut self.dot_grouped,
+            CommaReading::Neutral => &mut self.neutral,
+            CommaReading::Point => &mut self.point,
+        } += 1;
+    }
+
+    fn numbers(&self) -> usize {
+        self.clear + self.likely + self.dot_grouped + self.neutral
+    }
+}
+
 fn is_plain_decimal(body: &str) -> bool {
     let mut dots = 0;
     let mut digits = 0;
@@ -433,6 +528,13 @@ pub struct Column {
     pub currency_grouping: bool,
     /// The first currency cell whose comma may be a decimal mark.
     pub decimal_comma: Option<String>,
+    commas: CommaTally,
+    /// The column's numbers have a decimal comma or dots between thousands.
+    /// Settled once the file has been read, because one column can prove it
+    /// for another.
+    pub reads_decimal_comma: bool,
+    /// The first cell with dots between thousands and no decimal comma.
+    pub dot_grouped: Option<String>,
     /// Cells carrying leading or trailing whitespace, and the first one seen.
     pub padded: usize,
     pub pad_example: Option<String>,
@@ -500,12 +602,26 @@ impl Column {
             currency_symbol: false,
             currency_grouping: false,
             decimal_comma: None,
+            commas: CommaTally::default(),
+            reads_decimal_comma: false,
+            dot_grouped: None,
             padded: 0,
             pad_example: None,
             dates: DateTally::default(),
             multi_value: Tally::default(),
             escaped: Tally::default(),
         }
+    }
+
+    /// Cells that are numbers when a comma is the decimal mark.
+    pub fn decimal_comma_numbers(&self) -> usize {
+        self.commas.numbers()
+    }
+
+    /// Whether a decimal comma would read most of the column's cells and none
+    /// of them has a decimal point.
+    fn fits_decimal_comma(&self) -> bool {
+        self.commas.point == 0 && self.commas.numbers() * 2 >= self.nonblank
     }
 
     /// Distinct count, saturating at the cap. Pair with `distinct_capped`.
@@ -539,6 +655,19 @@ impl Column {
         }
 
         let kind = classify(raw);
+        // One decimal point rules the comma out for the column.
+        if self.commas.point == 0 {
+            let reading = match kind {
+                Kind::Int => Some(CommaReading::Neutral),
+                _ => comma_reading(trimmed),
+            };
+            if let Some(reading) = reading {
+                self.commas.add(reading);
+                if reading == CommaReading::DotGrouped {
+                    self.dot_grouped.get_or_insert_with(|| trimmed.to_string());
+                }
+            }
+        }
         *self.kinds.entry(kind).or_insert(0) += 1;
 
         if !self.distinct_capped {
@@ -1194,6 +1323,8 @@ pub fn scan<R: Read>(
     // The last record's terminator, if it has one, is the tail of the input.
     endings.before(text, text.len());
 
+    settle_decimal_commas(&mut columns, delimiter);
+
     Ok(Scan {
         columns,
         data_rows,
@@ -1208,6 +1339,24 @@ pub fn scan<R: Read>(
         utf8,
         bytes,
     })
+}
+
+/// A file is written in one locale, so a column that proves the decimal comma
+/// settles what `1.234` means in the others.
+fn settle_decimal_commas(columns: &mut [Column], delimiter: u8) {
+    let proven = columns.iter().any(|c| {
+        c.fits_decimal_comma() && (c.commas.clear > 0 || (c.commas.likely > 0 && delimiter != b','))
+    });
+    if !proven {
+        return;
+    }
+    for c in columns.iter_mut().filter(|c| c.fits_decimal_comma()) {
+        if c.commas.clear + c.commas.likely + c.commas.dot_grouped > 0 {
+            c.reads_decimal_comma = true;
+            // Taken by reading `1.234` as a little over one.
+            (c.num_min, c.num_max, c.float_noise) = (None, None, false);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -29,6 +29,7 @@ pub enum Class {
     LongId,
     Scientific,
     Currency,
+    DecimalComma,
     Bool,
     Date,
     Int,
@@ -91,6 +92,7 @@ impl Class {
             Class::LongId => "long_id",
             Class::Scientific => "scientific",
             Class::Currency => "currency",
+            Class::DecimalComma => "decimal_comma",
             Class::Bool => "bool",
             Class::Date => "date",
             Class::Int => "int",
@@ -269,6 +271,25 @@ pub fn resolve_with_top(col: &Column, top: usize) -> Resolved {
             label: "text · e-notation".into(),
             detail: examples,
             flag: Some("digits lost".into()),
+            ..base
+        };
+    }
+    if col.reads_decimal_comma {
+        let mixed = col.nonblank - col.decimal_comma_numbers();
+        let (label, flag) = if mixed > 0 {
+            (
+                "text · decimal comma · MIXED",
+                format!("{mixed} non-numeric value{}", plural(mixed)),
+            )
+        } else {
+            ("text · decimal comma", "not numeric".into())
+        };
+        return Resolved {
+            class: Class::DecimalComma,
+            label: label.into(),
+            detail: examples,
+            flag: Some(flag),
+            mixed,
             ..base
         };
     }

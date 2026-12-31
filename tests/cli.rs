@@ -817,12 +817,13 @@ fn a_tab_file_names_its_delimiter_unless_the_extension_does() {
 
 #[test]
 fn a_comma_that_may_be_a_decimal_mark_gets_no_strip_command() {
-    // Stripping the comma would turn 99,50 into 9950.
-    for cell in ["99,50", "1.234,56", "1234,567", "0,125", "$5,5"] {
-        let v = refer_on("eu.csv", &format!("id;amt\n1;{cell}\n2;1,200\n"));
+    // Stripping the comma would turn 99,50 into 9950. In a comma-separated file
+    // nothing else says which country's numbers these are.
+    for cell in ["99,50", "1234,567", "0,125", "$5,5"] {
+        let v = refer_on("eu.csv", &format!("id,amt\n1,\"{cell}\"\n2,\"1,200\"\n"));
         assert!(
             command_for(&v, "currency text").is_null(),
-            "{cell} carries a command"
+            "{cell} has a command"
         );
         let detail = finding(&v, "currency_text", "B")["detail"]
             .as_str()
@@ -832,6 +833,88 @@ fn a_comma_that_may_be_a_decimal_mark_gets_no_strip_command() {
         assert!(detail.contains("decimal mark"), "detail {detail:?}");
         assert!(!detail.contains("thousands commas"), "detail {detail:?}");
     }
+}
+
+fn classes(v: &Value) -> Vec<&str> {
+    v["reading"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c["class"].as_str().unwrap())
+        .collect()
+}
+
+#[test]
+fn a_german_export_reads_as_decimal_commas() {
+    let v = profile_with(&["--json", "--refer", "fixtures/messy/decimal_comma.csv"]);
+    assert_eq!(
+        classes(&v),
+        [
+            "leading_zero",
+            "text",
+            "date",
+            "decimal_comma",
+            "decimal_comma",
+            "decimal_comma",
+            "decimal_comma"
+        ]
+    );
+    // Read as decimals they would run from 1.234 to 850, which is wrong.
+    assert!(column(&v, "D")["min"].is_null());
+    // Nothing in the quantities alone says 1.234 is over a thousand; the
+    // prices beside them do.
+    let quantity = finding(&v, "decimal_comma", "D")["detail"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(quantity.contains("1.234"), "detail {quantity:?}");
+    assert!(quantity.contains("thousands"), "detail {quantity:?}");
+    assert_eq!(
+        command_for(&v, "Betrag"),
+        "xled -d ';' '[Betrag] s/[^0-9,+-]//g\n[Betrag] s/,/./' fixtures/messy/decimal_comma.csv"
+    );
+}
+
+#[test]
+fn decimal_commas_need_evidence() {
+    let class_of_b = |contents: &str| {
+        let v = refer_on("evidence.csv", contents);
+        classes(&v)[1].to_string()
+    };
+    // Shapes only a decimal comma explains, whatever the delimiter.
+    for cell in [
+        "1.234,56",
+        "1.234.567,50",
+        "\u{20ac} 1.234,50",
+        "1\u{a0}234,50",
+        "99,50 EUR",
+    ] {
+        assert_eq!(
+            class_of_b(&format!("id,amt\n1,\"{cell}\"\n2,12\n")),
+            "decimal_comma",
+            "{cell}"
+        );
+    }
+    assert_eq!(class_of_b("id;amt\n1;99,50\n2;1,200\n"), "decimal_comma");
+    assert_eq!(class_of_b("id\tamt\n1\t99,50\n2\t7\n"), "decimal_comma");
+    // A column of 1.234 alone settles nothing, and neither does 1,234.
+    assert_eq!(class_of_b("id;qty\n1;1.234\n2;12.500\n"), "decimal");
+    assert_eq!(class_of_b("id;amt\n1;1,234\n2;5,678\n"), "currency");
+    // A dot used as a decimal mark contradicts it.
+    assert_eq!(class_of_b("id;amt\n1;99,50\n2;1,200.50\n"), "currency");
+    // One price inside prose is not a column of numbers.
+    assert_eq!(
+        class_of_b("id;note\n1;99,50\n2;paid late\n3;call back\n4;closed\n"),
+        "text"
+    );
+}
+
+#[test]
+fn a_decimal_comma_column_with_strays_gets_no_command() {
+    let v = refer_on("stray.csv", "id;amt\n1;99,50\n2;n/a\n3;1.200,00\n");
+    assert_eq!(classes(&v)[1], "decimal_comma");
+    assert!(finding(&v, "mixed_type", "B").is_object());
+    assert!(command_for(&v, "decimal comma").is_null());
 }
 
 #[test]

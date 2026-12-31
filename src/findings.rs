@@ -517,6 +517,25 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
                     });
                 }
             }
+            Class::DecimalComma => {
+                let marks = match &col.dot_grouped {
+                    Some(cell) => format!("the dots in {cell} separate thousands"),
+                    None => format!(
+                        "the comma in {} is the decimal mark",
+                        col.examples
+                            .iter()
+                            .find(|e| e.contains(','))
+                            .unwrap_or(&col.examples[0])
+                    ),
+                };
+                out.push(Finding {
+                    group: Group::TypeSafety,
+                    kind: "decimal_comma",
+                    column: at.clone(),
+                    subject: format!("{name} is written with decimal commas"),
+                    detail: format!("{marks}; de-localize before math"),
+                });
+            }
             Class::Currency => {
                 let seen = match (col.currency_symbol, col.currency_grouping) {
                     (true, true) => "$ and thousands commas",
@@ -562,7 +581,7 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
             } else {
                 format!(
                     "{} numeric with {n} non-numeric value{s} — num() skips {them}",
-                    r.class.as_str()
+                    r.class.as_str().replace('_', " ")
                 )
             };
             out.push(Finding {
@@ -916,6 +935,20 @@ pub fn referral(scan: &Scan, path: Option<&str>) -> Vec<Referral> {
                     trigger: format!("{label} is currency text"),
                     tool: "xled",
                     action: action.into(),
+                    command,
+                });
+            }
+            Class::DecimalComma => {
+                trapped = true;
+                // Dropping every other character would empty a stray `n/a`.
+                let command = path.filter(|_| r.mixed == 0).map(|p| {
+                    let lines = [format!("{addr} s/[^0-9,+-]//g"), format!("{addr} s/,/./")];
+                    xled_command(scan, p, &[&lines[0], &lines[1]])
+                });
+                refs.push(Referral {
+                    trigger: format!("{label} is written with decimal commas"),
+                    tool: "xled",
+                    action: "drop the thousands separators and turn the comma into a point".into(),
                     command,
                 });
             }
