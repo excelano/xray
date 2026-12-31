@@ -163,6 +163,41 @@ pub fn delim_name(d: u8) -> String {
     }
 }
 
+/// The column blocks of tables laid side by side: a blank column with no header
+/// between them, and every later block repeating headers of the first. Without
+/// the repeat it is one table with a spacer.
+fn side_by_side(scan: &Scan) -> Option<Vec<String>> {
+    let is_gap = |c: &Column| c.header.trim().is_empty() && c.nonblank == 0;
+    let mut blocks: Vec<(usize, Vec<String>)> = Vec::new();
+    let mut in_block = false;
+    for (i, col) in scan.columns.iter().enumerate() {
+        if is_gap(col) {
+            in_block = false;
+            continue;
+        }
+        if !in_block {
+            blocks.push((i, Vec::new()));
+            in_block = true;
+        }
+        if let Some((_, names)) = blocks.last_mut() {
+            names.push(col.header.trim().to_lowercase());
+        }
+    }
+    let (first, rest) = blocks.split_first()?;
+    let repeats = |names: &[String]| {
+        names.len() >= 2 && names.iter().all(|n| !n.is_empty() && first.1.contains(n))
+    };
+    if rest.is_empty() || !rest.iter().all(|(_, names)| repeats(names)) {
+        return None;
+    }
+    Some(
+        blocks
+            .iter()
+            .map(|(at, names)| format!("{}–{}", col_letter(*at), col_letter(at + names.len() - 1)))
+            .collect(),
+    )
+}
+
 /// The likely cause of the ragged rows and the repair it calls for. A stray
 /// delimiter only ever adds a field, so a short row has lost something instead.
 fn ragged_diagnosis(scan: &Scan) -> (String, &'static str) {
@@ -248,6 +283,32 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
                 "{} preamble above the header; xled must read it with --no-header (without it every row address is off by one), crop from row {} and promote it",
                 preamble_span(scan.preamble),
                 scan.header_row,
+            ),
+        });
+    }
+    if !scan.stacked_headers.is_empty() {
+        let rows: Vec<String> = scan.stacked_headers.iter().map(|r| r.to_string()).collect();
+        let s = if rows.len() == 1 { "" } else { "s" };
+        out.push(Finding {
+            group: Group::Correctness,
+            kind: "multiple_tables",
+            column: None,
+            subject: format!("{} tables stacked", rows.len() + 1),
+            detail: format!(
+                "another header at row{s} {}, below a blank row; every column here mixes the tables — crop to one at a time",
+                rows.join(", ")
+            ),
+        });
+    }
+    if let Some(blocks) = side_by_side(scan) {
+        out.push(Finding {
+            group: Group::Correctness,
+            kind: "multiple_tables",
+            column: None,
+            subject: format!("{} tables side by side", blocks.len()),
+            detail: format!(
+                "columns {} repeat the same headers across a blank column; a row here is not one record — crop to one table at a time",
+                blocks.join(" and ")
             ),
         });
     }
@@ -711,6 +772,21 @@ pub fn referral(scan: &Scan, path: Option<&str>) -> Vec<Referral> {
             action: "crop past the summary line before aggregating".into(),
             command: None,
         });
+    }
+    let stacked = scan.stacked_headers.len();
+    let beside = side_by_side(scan).map_or(0, |blocks| blocks.len());
+    for (tables, how) in [
+        (if stacked > 0 { stacked + 1 } else { 0 }, "stacked"),
+        (beside, "side by side"),
+    ] {
+        if tables > 0 {
+            refs.push(Referral {
+                trigger: format!("{tables} tables {how}"),
+                tool: "xled",
+                action: "crop to one table at a time, then profile each".into(),
+                command: None,
+            });
+        }
     }
     if !scan.ragged.is_empty() {
         let (_, repair) = ragged_diagnosis(scan);

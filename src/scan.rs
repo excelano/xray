@@ -8,7 +8,7 @@
 //! per-column accumulators plus distinct and frequency sets bounded by a
 //! cardinality cap. Nothing here mutates or filters — it observes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 
 /// Distinct values tracked exactly up to this many per column; beyond it the
@@ -497,14 +497,108 @@ impl RowCounter {
     }
 }
 
+/// Watches the data rows for a second table stacked under the first: a header
+/// row that follows a blank one.
+struct StackWatch {
+    /// The filled cells of the first header.
+    header: Vec<String>,
+    width: usize,
+    last_row: usize,
+    seen_data: bool,
+    after_gap: bool,
+    /// A row that could be a header, waiting for the row under it.
+    candidate: Option<(usize, csv::StringRecord)>,
+    found: Vec<usize>,
+}
+
+impl StackWatch {
+    fn new(header: &[String], header_row: usize) -> Self {
+        StackWatch {
+            header: names(header.iter().map(String::as_str)),
+            width: header.len(),
+            last_row: header_row,
+            seen_data: false,
+            after_gap: false,
+            candidate: None,
+            found: Vec::new(),
+        }
+    }
+
+    fn observe(&mut self, row: usize, rec: &csv::StringRecord) {
+        self.after_gap |= row > self.last_row + 1;
+        self.last_row = row;
+        if filled(rec) == 0 {
+            self.after_gap = true;
+            self.candidate = None;
+            return;
+        }
+        if let Some((at, header)) = self.candidate.take() {
+            if self.heads(&header, rec) {
+                self.found.push(at);
+            }
+        }
+        if self.after_gap && self.seen_data && could_be_header(rec) {
+            if names(rec.iter()) == self.header {
+                self.found.push(row);
+            } else {
+                self.candidate = Some((row, rec.clone()));
+            }
+        }
+        self.after_gap = false;
+        self.seen_data = true;
+    }
+
+    /// Whether text cells sit over values that are not text. One such column
+    /// could be a stray value in a row of the same table, so it counts only
+    /// when the row is also a different width from the first header.
+    fn heads(&self, header: &csv::StringRecord, below: &csv::StringRecord) -> bool {
+        let over_values = header
+            .iter()
+            .zip(below.iter())
+            .filter(|(h, b)| {
+                !h.trim().is_empty() && !b.trim().is_empty() && classify(b) != Kind::Text
+            })
+            .count();
+        let first_width = if self.header.is_empty() {
+            self.width
+        } else {
+            self.header.len()
+        };
+        over_values >= 2 || (over_values == 1 && filled(header) != first_width)
+    }
+}
+
+fn names<'a>(cells: impl Iterator<Item = &'a str>) -> Vec<String> {
+    cells
+        .map(|c| c.trim().to_lowercase())
+        .filter(|c| !c.is_empty())
+        .collect()
+}
+
+/// Two or more adjacent cells of distinct text, none of them a placeholder.
+fn could_be_header(rec: &csv::StringRecord) -> bool {
+    const PLACEHOLDERS: [&str; 8] = ["tbd", "tbn", "tba", "n/a", "none", "null", "unknown", "-"];
+    let names = names(rec.iter());
+    let filled_at: Vec<usize> = (0..rec.len())
+        .filter(|&i| !rec[i].trim().is_empty())
+        .collect();
+    names.len() >= 2
+        && filled_at[filled_at.len() - 1] - filled_at[0] + 1 == names.len()
+        && names.iter().all(|n| classify(n) == Kind::Text)
+        && !names.iter().any(|n| PLACEHOLDERS.contains(&n.as_str()))
+        && names.iter().collect::<HashSet<_>>().len() == names.len()
+}
+
 /// The whole-file reading produced by one streaming pass.
 pub struct Scan {
     pub columns: Vec<Column>,
     pub data_rows: usize,
     pub ragged: Vec<(usize, usize)>, // (1-based file row, field count) where count != header width
     pub total_rows: Vec<(usize, String)>, // (1-based file row, a filled value) for summary/total lines
-    pub header_row: usize,                // 1-based file row of the header; 0 = no header
-    pub preamble: usize, // junk rows above a buried header (0 for a clean row-1 header)
+    /// Rows holding the header of a further table stacked below the first.
+    pub stacked_headers: Vec<usize>,
+    pub header_row: usize, // 1-based file row of the header; 0 = no header
+    pub preamble: usize,   // junk rows above a buried header (0 for a clean row-1 header)
     pub delimiter: u8,
     pub line_endings: LineEndings,
     pub bom: bool,
@@ -722,6 +816,7 @@ pub fn scan<R: Read>(
         data_rows: 0,
         ragged: Vec::new(),
         total_rows: Vec::new(),
+        stacked_headers: Vec::new(),
         header_row,
         preamble,
         delimiter,
@@ -784,8 +879,9 @@ pub fn scan<R: Read>(
         (vec![String::new(); w], w)
     };
 
-    let mut columns: Vec<Column> = header_fields.into_iter().map(Column::new).collect();
     let header_row = if header_present { rows[header_idx] } else { 0 };
+    let mut stack = StackWatch::new(&header_fields, header_row);
+    let mut columns: Vec<Column> = header_fields.into_iter().map(Column::new).collect();
     let preamble = header_row.saturating_sub(1);
 
     let mut data_rows = 0usize;
@@ -795,6 +891,7 @@ pub fn scan<R: Read>(
     // Buffered data rows (everything after the header within the window).
     let data_start = if header_present { header_idx + 1 } else { 0 };
     for (pos, rec) in buf.iter().enumerate().skip(data_start) {
+        stack.observe(rows[pos], rec);
         process_row(
             rec,
             width,
@@ -809,10 +906,12 @@ pub fn scan<R: Read>(
     for rec in records {
         let rec = rec?;
         endings.before(text, start_of(&rec));
+        let row = counter.next(text, start_of(&rec));
+        stack.observe(row, &rec);
         process_row(
             &rec,
             width,
-            counter.next(text, start_of(&rec)),
+            row,
             &mut columns,
             &mut data_rows,
             &mut ragged,
@@ -828,6 +927,7 @@ pub fn scan<R: Read>(
         data_rows,
         ragged,
         total_rows,
+        stacked_headers: stack.found,
         header_row,
         preamble,
         delimiter,

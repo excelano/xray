@@ -1284,3 +1284,67 @@ fn a_long_fold_names_the_first_columns_and_counts_the_rest() {
         "output:\n{stdout}"
     );
 }
+
+fn table_details(v: &Value) -> Vec<String> {
+    v["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["kind"] == "multiple_tables")
+        .map(|f| f["detail"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn a_second_header_below_a_blank_row_is_a_stacked_table() {
+    let path = "fixtures/messy/stacked_tables.csv";
+    let v = profile_with(&["--json", "--refer", path]);
+    let details = table_details(&v);
+    assert_eq!(details.len(), 1, "details {details:?}");
+    assert!(details[0].contains("row 8"), "details {details:?}");
+    // Which table to keep is not xray's to decide.
+    assert!(command_for(&v, "stacked").is_null());
+
+    // Truly blank lines separate tables as well, a narrower table included,
+    // and so does a header that repeats the first one over text columns.
+    for input in [
+        "Dept,Apps,Cost\nFire,3,10.5\nEMS,4,11.5\n\n\nVendor,Count\nAcme,9\n",
+        "Name,Team\nAnn,Red\nBob,Blue\n,\n\nName,Team\nCy,Red\n",
+    ] {
+        let details = table_details(&refer_on("stack.csv", input));
+        assert_eq!(details.len(), 1, "{input:?}: {details:?}");
+        assert!(details[0].contains("row 6"), "{input:?}: {details:?}");
+    }
+}
+
+#[test]
+fn a_blank_row_inside_one_table_does_not_make_two() {
+    for input in [
+        "Name,Role,Rate\nAnn,Dev,100\n,,\nBob,PM,120\n",
+        // A sentinel where a number belongs is a value, not a header.
+        "Name,Role,Rate\nAnn,Dev,100\n\nSmith,Dev,TBN\nJones,PM,120\n",
+        "Name,Rate,Hours\nAnn,100,8\n\nSmith,TBN,TBN\nJones,120,8\n",
+        "Name,Team\nAnn,Red\n\nBob,Blue\nCy,Red\n",
+        // A section label fills one cell.
+        "Name,Role,Rate\nAnn,Dev,100\n\nContractors,,\nBob,PM,120\n",
+        "Name,Rate\nAnn,100\n\n\n",
+    ] {
+        let details = table_details(&refer_on("one.csv", input));
+        assert!(details.is_empty(), "{input:?}: {details:?}");
+    }
+}
+
+#[test]
+fn headers_repeated_across_a_blank_column_are_side_by_side_tables() {
+    let path = "fixtures/messy/side_by_side.csv";
+    let v = profile_with(&["--json", "--refer", path]);
+    let details = table_details(&v);
+    assert_eq!(details.len(), 1, "details {details:?}");
+    assert!(details[0].contains("columns A–C"), "details {details:?}");
+    assert!(details[0].contains("E–G"), "details {details:?}");
+    assert!(command_for(&v, "side by side").is_null());
+
+    // A blank column between different headers is only a spacer.
+    let v = refer_on("spacer.csv", "a,b,,c,a\n1,2,,3,4\n");
+    assert!(table_details(&v).is_empty());
+}
