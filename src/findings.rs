@@ -222,13 +222,14 @@ fn ragged_diagnosis(scan: &Scan) -> (String, &'static str) {
 }
 
 /// The xled format a date column converts under, when one format reads every
-/// non-ISO cell: a proven order, one separator, one year width, no times.
+/// non-ISO cell: one layout, one separator, one year width, no times.
 fn date_format(col: &Column) -> Option<String> {
     let d = &col.dates;
     if d.timed {
         return None;
     }
     let (a, b) = match date_layout(col) {
+        DateLayout::Fixed => return Some(d.fixed[0].0.clone()),
         DateLayout::DayFirst => ("D", "M"),
         DateLayout::MonthFirst => ("M", "D"),
         _ => return None,
@@ -289,17 +290,28 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
         });
     }
     if !scan.stacked_headers.is_empty() {
-        let rows: Vec<String> = scan.stacked_headers.iter().map(|r| r.to_string()).collect();
-        let s = if rows.len() == 1 { "" } else { "s" };
+        let headers = &scan.stacked_headers;
+        let rows: Vec<String> = headers.iter().map(|h| h.row.to_string()).collect();
+        let rows = rows.join(", ");
+        let one = headers.len() == 1;
         out.push(Finding {
             group: Group::Correctness,
             kind: "multiple_tables",
             column: None,
-            subject: format!("{} tables stacked", rows.len() + 1),
-            detail: format!(
-                "another header at row{s} {}, below a blank row; every column here mixes the tables — crop to one at a time",
-                rows.join(", ")
-            ),
+            subject: format!("{} tables stacked", headers.len() + 1),
+            detail: if headers.iter().all(|h| h.repeat) {
+                format!(
+                    "row{} {rows} repeat{} the header, as pasted-together exports do, and count{} as data",
+                    if one { "" } else { "s" },
+                    if one { "s" } else { "" },
+                    if one { "s" } else { "" },
+                )
+            } else {
+                format!(
+                    "another header at row{} {rows}; every column here mixes the tables — crop to one at a time",
+                    if one { "" } else { "s" },
+                )
+            },
         });
     }
     if let Some(blocks) = side_by_side(scan) {
@@ -433,6 +445,14 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
                 let example = d.example.as_deref().unwrap_or_default();
                 let finding = match layout {
                     DateLayout::Iso => None,
+                    DateLayout::Fixed => Some((
+                        "non_iso_date",
+                        format!("{name} is {} dates, not ISO", layout.label(col)),
+                        format!(
+                            "a reader that expects ISO rejects {} or keeps it as text — convert to ISO",
+                            d.fixed[0].1
+                        ),
+                    )),
                     DateLayout::DayFirst | DateLayout::MonthFirst => {
                         let (proof, puts, other) = if layout == DateLayout::DayFirst {
                             (&d.day_first, "day", "M/D")
@@ -441,7 +461,7 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
                         };
                         Some((
                             "non_iso_date",
-                            format!("{name} is {} dates, not ISO", layout.label()),
+                            format!("{name} is {} dates, not ISO", layout.label(col)),
                             format!(
                                 "{} puts the {puts} first; a reader that assumes {other} swaps day and month or rejects the cell — convert to ISO",
                                 proof.as_deref().unwrap_or_default()
@@ -457,6 +477,19 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
                     )),
                     DateLayout::Mixed => {
                         let detail = match (&d.day_first, &d.month_first) {
+                            _ if !d.fixed.is_empty() => {
+                                let mut cells: Vec<&str> = Vec::new();
+                                if d.iso > 0 {
+                                    cells.push("ISO");
+                                }
+                                cells.extend(d.example.as_deref());
+                                cells.extend(d.fixed.iter().map(|(_, cell)| cell.as_str()));
+                                cells.truncate(4);
+                                format!(
+                                    "{} in one column; one parse reads only one layout",
+                                    cells.join(" beside ")
+                                )
+                            }
                             (Some(dm), Some(md)) => format!(
                                 "{dm} puts the day first and {md} the month — two sources merged; one parse reads half of them wrong"
                             ),
@@ -808,15 +841,25 @@ pub fn referral(scan: &Scan, path: Option<&str>) -> Vec<Referral> {
     }
     let stacked = scan.stacked_headers.len();
     let beside = side_by_side(scan).map_or(0, |blocks| blocks.len());
-    for (tables, how) in [
-        (if stacked > 0 { stacked + 1 } else { 0 }, "stacked"),
-        (beside, "side by side"),
+    let separate = "crop to one table at a time, then profile each";
+    let unstack = if scan.stacked_headers.iter().all(|h| h.repeat) {
+        "drop the repeated header rows, then profile again"
+    } else {
+        separate
+    };
+    for (tables, how, action) in [
+        (
+            if stacked > 0 { stacked + 1 } else { 0 },
+            "stacked",
+            unstack,
+        ),
+        (beside, "side by side", separate),
     ] {
         if tables > 0 {
             refs.push(Referral {
                 trigger: format!("{tables} tables {how}"),
                 tool: "xled",
-                action: "crop to one table at a time, then profile each".into(),
+                action: action.into(),
                 command: None,
             });
         }
@@ -880,8 +923,8 @@ pub fn referral(scan: &Scan, path: Option<&str>) -> Vec<Referral> {
                 let layout = date_layout(col);
                 let (trigger, action) = match layout {
                     DateLayout::Iso => (None, ""),
-                    DateLayout::DayFirst | DateLayout::MonthFirst => (
-                        Some(format!("{label} is {} dates", layout.label())),
+                    DateLayout::Fixed | DateLayout::DayFirst | DateLayout::MonthFirst => (
+                        Some(format!("{label} is {} dates", layout.label(col))),
                         "convert to ISO with date() under that layout",
                     ),
                     DateLayout::Ambiguous => (

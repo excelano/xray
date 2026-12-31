@@ -145,7 +145,8 @@ that is the discipline xled and xql rely on. The consequences to internalize:
   `date`. A slash date is `D/M/Y` only when some cell's first part is over 12
   (`23/10/2026`), and `M/D/Y` only when a second part is. When no cell settles it, the
   column reads `date · D/M or M/D` and the finding says to confirm the layout at the
-  source; xled refuses to guess the same question.
+  source; xled refuses to guess the same question. A date that spells its month
+  (`23-Oct-26`) or puts the year first (`2026/10/23`) reads one way and is only not ISO.
 
 Currency (`$1,200.00`) is reported as `text · currency`, not a number — the `$` and
 thousands commas make it a string until xled strips them. A comma that may be a decimal

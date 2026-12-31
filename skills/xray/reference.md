@@ -80,11 +80,11 @@ is nothing to hand off.
 | Trigger | Tool | Action | Command |
 |---|---|---|---|
 | preamble rows above the header | xled | read with `--no-header`, crop, promote the header row | `xled --no-header '4:$ crop` ⏎ `1 header' file.csv` |
-| *n* tables stacked, or side by side | xled | crop to one table at a time, then profile each | — |
+| *n* tables stacked, or side by side | xled | crop to one table at a time, then profile each; where the stack is only the first header repeated, drop the repeated rows | — |
 | pre-aggregated row *n* | xled | crop past the summary line before aggregating | — |
 | *n* ragged rows | xled | repair the stray delimiters (rows too wide) or restore the missing cells (rows too short); later addresses depend on the width | — |
 | *col* is currency text | xled | strip the formatting before any math | `xled '[col] s/[$,]//g' file.csv`, when every comma groups digits; none when one may be a decimal mark (`99,50`), where the action is to confirm that first |
-| *col* is D/M/Y (or M/D/Y) dates | xled | convert to ISO with `date()` under that layout | `xled '[col] = date([col], "D/M/YYYY")' file.csv`, when one separator and one year width read every cell, none carries a time, and the column has a name |
+| *col* is D/M/Y dates (or M/D/Y, `D MMM YYYY`, `YYYY/M/D` and the like) | xled | convert to ISO with `date()` under that layout | `xled '[col] = date([col], "D/M/YYYY")' file.csv`, when one layout, one separator and one year width read every cell, none carries a time, and the column has a name |
 | *col* reads D/M or M/D | xled | confirm the layout at the source, then convert with `date()` | — |
 | *col* mixes date layouts | xled | separate the layouts first; `date()` reads one at a time | — |
 | *cols* padded | xled | trim before any join or comparison | `xled '[col] s/^\s+\|\s+$//g' file.csv`, one line per padded column |
@@ -132,7 +132,7 @@ The `class` (the stable JSON value) and its human label:
 | `scientific` | `text · e-notation` | `1.23E+15`: what Excel makes of a long number on export. It parses as a float, which is the trap — the dropped digits are not in the file. Flagged `digits lost`, null min/max |
 | `currency` | `text · currency` | `$` and thousands-comma money — text until de-currencied; may flag `float-noise` |
 | `bool` | `bool` (or `bool · mixed-repr`, `bool · MIXED`) | boolean-valued; `mixed-repr` when more than one spelling family appears (Y/N vs yes/no vs true/false); `MIXED` when stray non-boolean values (`NA`, `Unknown`) contaminate the column |
-| `date` | `date` (or `date · D/M/Y`, `date · M/D/Y`, `date · D/M or M/D`, `date · mixed layouts`, plus `· MIXED`) | ISO dates (`2026-10-23`), or day/month dates with a trailing year (`23/10/2026`, `5.3.2026`, `1-2-2026`; a two-digit year only after `/`), either optionally followed by a time. The day has to exist in its month, 29 February only in a leap year, so `31/02/2026` or `2025-02-29` counts as text. The layout comes from the cells: a first part over 12 proves day-first, a second part over 12 proves month-first, neither leaves it ambiguous. `MIXED` when stray non-date values contaminate the column |
+| `date` | `date` (or `date · D/M/Y`, `date · M/D/Y`, `date · D/M or M/D`, `date · D MMM YYYY` and other single-reading layouts, `date · mixed layouts`, plus `· MIXED`) | ISO dates (`2026-10-23`), or day/month dates with a trailing year (`23/10/2026`, `5.3.2026`, `1-2-2026`; a two-digit year only after `/`), or dates that spell the month or put the year first (`23 Oct 2026`, `23-Oct-26`, `Oct 23, 2026`, `2026/10/23`), each optionally followed by a time. The day has to exist in its month, 29 February only in a leap year, so `31/02/2026` or `2025-02-29` counts as text. The layout comes from the cells: a first part over 12 proves day-first, a second part over 12 proves month-first, neither leaves it ambiguous. `MIXED` when stray non-date values contaminate the column |
 | `int` | `int` (or `int · MIXED`) | integers; `MIXED` when a few non-numeric values (`n/a`, a lone `$5`) contaminate the column |
 | `decimal` | `decimal` (or `decimal · MIXED`) | real numbers; `MIXED` as for `int` |
 | `categorical` | `text · categorical` | low-cardinality text; detail shows the top values with counts, up to `--top` (default 4 in the human render) |
@@ -151,7 +151,7 @@ render with `!`; structure with `·`.
 | `non_utf8` | bytes that are not valid UTF-8 (shown as �); usually a Windows-1252 export — transcode before anything reads it |
 | `buried_header` | a preamble/title block sits above the real header row |
 | `ragged_row` | a row's field count differs from the table width (too wide: usually a stray delimiter in an unquoted cell; too short: missing cells or a line break in an unquoted cell) |
-| `multiple_tables` | the file holds more than one table. Stacked: a header row below a blank row, with values under its text or repeating the first header. Side by side: headers that repeat across a blank column, the leading one included. Every column figure mixes the tables until they are separated |
+| `multiple_tables` | the file holds more than one table. Stacked: the first header repeated further down, or a different header below a blank row with values under its text. Side by side: headers that repeat across a blank column, the leading one included. Every column figure mixes the tables until they are separated |
 | `total_row` | a pre-aggregated summary line (blank label column, an aggregated value) — not data |
 
 **Type safety** (a naïve cast, parse or comparison will corrupt or miss a value; column-scoped):
@@ -167,9 +167,9 @@ render with `!`; structure with `·`.
 | `case_variant` | a text column holding values that differ only in case (`Active` / `active`), padding set aside — a group-by or join splits them. An id-named column and a value holding a digit are left out, since case-sensitive keys differ by case on purpose |
 | `whitespace_pad` | values with leading or trailing whitespace, any class — an equality test or join misses them |
 | `escaped_text` | cells holding HTML entities (`&amp;`, `&#39;`) or a backslash before a quote or a dollar amount (`\$500`) — the text will not match its clean spelling. Curly quotes and dashes are ordinary text and do not count |
-| `non_iso_date` | day/month dates in a proven order — a reader assuming the other order swaps day and month or rejects the cell |
+| `non_iso_date` | day/month dates in a proven order, where a reader assuming the other order swaps day and month or rejects the cell; or dates that spell the month or put the year first, which a reader expecting ISO rejects or keeps as text |
 | `ambiguous_date` | day/month dates where no part is over 12, so every value reads both ways — confirm the layout at the source |
-| `mixed_date_format` | ISO beside day/month dates, or cells proving both orders — usually two sources merged |
+| `mixed_date_format` | more than one layout in a column, or cells proving both orders — usually two sources merged |
 
 **Structure** (shape smells; column-scoped unless noted):
 

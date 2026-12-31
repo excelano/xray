@@ -32,14 +32,16 @@ pub enum Kind {
     Text,
 }
 
-/// The shape of a date cell. Only the two forms a reader can be wrong about
-/// are recognised: ISO, which has one reading, and day/month-or-month/day
-/// with a trailing year, which has two whenever both leading parts are 12 or
-/// less.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// The shape of a date cell: ISO, another layout that reads one way, or
+/// day/month-or-month/day with a trailing year, which reads two ways whenever
+/// both leading parts are 12 or less.
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum DateForm {
     /// `2026-10-23`, optionally followed by a time.
     Iso,
+    /// `23 Oct 2026`, `23-Oct-26`, `Oct 23, 2026`, `2026/10/23`: one reading,
+    /// given as the xled format that converts it.
+    Fixed { format: String, timed: bool },
     /// `23/10/2026`, `1-2-2026`, `5.3.2026`, `23/10/26`, `10/23/2026 2:30 PM`:
     /// two leading parts in either order, the separator, the year's digit
     /// count, and whether a time follows.
@@ -80,7 +82,87 @@ fn is_real_date(day: u8, month: u8, year: u32) -> bool {
     (1..=days).contains(&day)
 }
 
-/// Read `s` (already trimmed) as a date, if it is one of the two forms.
+/// The month `name` spells, in full or as three letters, in any case.
+fn month_number(name: &str) -> Option<u8> {
+    const MONTHS: [&str; 12] = [
+        "january",
+        "february",
+        "march",
+        "april",
+        "may",
+        "june",
+        "july",
+        "august",
+        "september",
+        "october",
+        "november",
+        "december",
+    ];
+    let name = name.to_ascii_lowercase();
+    let at = MONTHS
+        .iter()
+        .position(|m| name == *m || (name.len() == 3 && m.starts_with(&name)))?;
+    Some(at as u8 + 1)
+}
+
+/// The xled format of a date that spells its month or puts the year first.
+/// A two-digit year counts only between dashes, as Excel writes `23-Oct-26`.
+fn fixed_format(s: &str) -> Option<String> {
+    // Nearly every text cell leaves here: a date ends in a digit, and the
+    // longest one is `September 23, 2026`.
+    if s.len() > 18 || !s.ends_with(|c: char| c.is_ascii_digit()) {
+        return None;
+    }
+    let sep = *s
+        .as_bytes()
+        .iter()
+        .find(|c| matches!(c, b'/' | b'-' | b' '))? as char;
+    let mut parts = s.split(sep);
+    let (a, b, c) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    let year = |y: &str| -> Option<u32> {
+        let digits = y.bytes().all(|b| b.is_ascii_digit());
+        match y.len() {
+            4 if digits => y.parse().ok(),
+            2 if digits && sep == '-' => y.parse::<u32>().ok().map(|y| 2000 + y),
+            _ => None,
+        }
+    };
+    let (day, month, y, format) = if sep == '/' && a.len() == 4 {
+        (
+            small_number(c)?,
+            small_number(b)?,
+            year(a)?,
+            "YYYY/M/D".to_string(),
+        )
+    } else if let Some(month) = month_number(b) {
+        let width = if c.len() == 4 { "YYYY" } else { "YY" };
+        (
+            small_number(a)?,
+            month,
+            year(c)?,
+            format!("D{sep}MMM{sep}{width}"),
+        )
+    } else if sep == ' ' {
+        let (day, comma) = match b.strip_suffix(',') {
+            Some(day) => (day, ","),
+            None => (b, ""),
+        };
+        (
+            small_number(day)?,
+            month_number(a)?,
+            year(c)?,
+            format!("MMM D{comma} YYYY"),
+        )
+    } else {
+        return None;
+    };
+    is_real_date(day, month, y).then_some(format)
+}
+
+/// Read `s` (already trimmed) as a date, if it has one of the `DateForm`s.
 pub fn date_form(s: &str) -> Option<DateForm> {
     let b = s.as_bytes();
     if b.len() >= 10 && b[4] == b'-' && b[7] == b'-' {
@@ -95,11 +177,18 @@ pub fn date_form(s: &str) -> Option<DateForm> {
         }
         return None;
     }
-    let (s, timed) = match s.split_once(' ') {
-        Some((date, time)) if is_time(time.trim_start()) => (date, true),
-        Some(_) => return None,
+    let time_at = s.find(':').and_then(|_| {
+        s.match_indices(' ')
+            .map(|(at, _)| at)
+            .find(|at| is_time(s[at + 1..].trim_start()))
+    });
+    let (s, timed) = match time_at {
+        Some(at) => (&s[..at], true),
         None => (s, false),
     };
+    if let Some(format) = fixed_format(s) {
+        return Some(DateForm::Fixed { format, timed });
+    }
     let sep = *s
         .as_bytes()
         .iter()
@@ -382,7 +471,10 @@ pub struct DateTally {
     pub month_first: Option<String>,
     pub separators: Vec<u8>,
     pub year_digits: Vec<u8>,
-    /// Some day/month cell carries a time after the date.
+    /// Cells in each other layout that reads one way, by format, with the
+    /// first such cell.
+    pub fixed: Vec<(String, String)>,
+    /// Some non-ISO cell has a time after the date.
     pub timed: bool,
     pub example: Option<String>,
 }
@@ -508,6 +600,12 @@ impl Column {
                         }
                         d.example.get_or_insert_with(|| trimmed.to_string());
                     }
+                    Some(DateForm::Fixed { format, timed }) => {
+                        d.timed |= timed;
+                        if !d.fixed.iter().any(|(f, _)| *f == format) {
+                            d.fixed.push((format, trimmed.to_string()));
+                        }
+                    }
                     _ => d.iso += 1,
                 }
             }
@@ -614,8 +712,8 @@ impl RowCounter {
     }
 }
 
-/// Watches the data rows for a second table stacked under the first: a header
-/// row that follows a blank one.
+/// Watches the data rows for a second table stacked under the first: the same
+/// header again, or a different one below a blank row.
 struct StackWatch {
     /// The filled cells of the first header.
     header: Vec<String>,
@@ -625,7 +723,14 @@ struct StackWatch {
     after_gap: bool,
     /// A row that could be a header, waiting for the row under it.
     candidate: Option<(usize, csv::StringRecord)>,
-    found: Vec<usize>,
+    found: Vec<StackedHeader>,
+}
+
+/// The header row of a further table below the first.
+pub struct StackedHeader {
+    pub row: usize,
+    /// It is the first header again, as pasted-together exports leave it.
+    pub repeat: bool,
 }
 
 impl StackWatch {
@@ -651,19 +756,28 @@ impl StackWatch {
         }
         if let Some((at, header)) = self.candidate.take() {
             if self.heads(&header, rec) {
-                self.found.push(at);
+                self.found.push(StackedHeader {
+                    row: at,
+                    repeat: false,
+                });
             }
         }
-        if self.after_gap && self.seen_data && could_be_header(rec) {
-            if names(rec.iter()) == self.header {
-                self.found.push(row);
-            } else {
-                self.candidate = Some((row, rec.clone()));
-            }
+        if self.seen_data && self.header.len() >= 2 && self.repeats_header(rec) {
+            self.found.push(StackedHeader { row, repeat: true });
+        } else if self.after_gap && self.seen_data && could_be_header(rec) {
+            self.candidate = Some((row, rec.clone()));
         }
         // A lone cell after the gap may be the next table's title.
         self.after_gap &= filled(rec) == 1;
         self.seen_data = true;
+    }
+
+    fn repeats_header(&self, rec: &csv::StringRecord) -> bool {
+        let mut cells = rec.iter().map(str::trim).filter(|c| !c.is_empty());
+        self.header
+            .iter()
+            .all(|h| cells.next().is_some_and(|c| c.to_lowercase() == *h))
+            && cells.next().is_none()
     }
 
     /// Whether text cells sit over values that are not text. One such column
@@ -717,7 +831,7 @@ pub struct Scan {
     pub ragged: Vec<(usize, usize)>, // (1-based file row, field count) where count != header width
     pub total_rows: Vec<(usize, String)>, // (1-based file row, a filled value) for summary/total lines
     /// Rows holding the header of a further table stacked below the first.
-    pub stacked_headers: Vec<usize>,
+    pub stacked_headers: Vec<StackedHeader>,
     pub header_row: usize, // 1-based file row of the header; 0 = no header
     pub preamble: usize,   // junk rows above a buried header (0 for a clean row-1 header)
     pub delimiter: u8,

@@ -1471,3 +1471,103 @@ fn a_count_of_one_is_singular() {
     assert!(error("a\n").contains("(only 1 row in view)"));
     assert!(error("a\n1\n").contains("(only 2 rows in view)"));
 }
+
+#[test]
+fn a_repeated_header_is_a_stacked_table_without_a_blank_row() {
+    for input in [
+        "Dept,Apps,Cost\nFire,3,10\nDept,Apps,Cost\nEMS,9,1\n",
+        "Dept,2024,2025\nFire,3,10\nDept,2024,2025\nEMS,9,1\n",
+    ] {
+        let v = refer_on("pasted.csv", input);
+        let details = table_details(&v);
+        assert_eq!(details.len(), 1, "{input:?}: {details:?}");
+        assert!(
+            details[0].contains("row 3 repeats the header"),
+            "{input:?}: {details:?}"
+        );
+        let refer = referrals(&v)
+            .iter()
+            .find(|r| r["trigger"].as_str().unwrap().contains("stacked"))
+            .expect("no stacked referral");
+        assert!(refer["action"]
+            .as_str()
+            .unwrap()
+            .contains("repeated header"));
+    }
+    // One column wide, a repeat is only a value.
+    let v = refer_on("single.csv", "Dept\nFire\nDept\n");
+    assert!(table_details(&v).is_empty());
+}
+
+#[test]
+fn month_name_and_year_first_dates_are_dates_with_a_command() {
+    for (cells, format) in [
+        (["23 Oct 2026", "1 November 2026"], "D MMM YYYY"),
+        (["23-Oct-26", "01-NOV-26"], "D-MMM-YY"),
+        (["23-Oct-2026", "1-May-2026"], "D-MMM-YYYY"),
+        (["Oct 23, 2026", "May 1, 2026"], "MMM D, YYYY"),
+        (["Oct 23 2026", "May 1 2026"], "MMM D YYYY"),
+        (["2026/10/23", "2026/1/5"], "YYYY/M/D"),
+    ] {
+        let v = refer_on(
+            "named.csv",
+            &format!("id,due\n1,\"{}\"\n2,\"{}\"\n", cells[0], cells[1]),
+        );
+        assert_eq!(column(&v, "B")["class"], "date", "{format}");
+        assert_eq!(column(&v, "B")["type"], format!("date · {format}"));
+        finding(&v, "non_iso_date", "B");
+        let cmd = command_for(&v, "due (B)");
+        assert!(
+            cmd.as_str()
+                .unwrap()
+                .contains(&format!("[due] = date([due], \"{format}\")")),
+            "{format}: command {cmd:?}"
+        );
+    }
+}
+
+#[test]
+fn a_named_date_beside_another_layout_is_mixed() {
+    for cells in [
+        ["23 Oct 2026", "2026-10-24"],
+        ["23 Oct 2026", "2026/10/24"],
+        ["23 Oct 2026", "24/10/2026"],
+    ] {
+        let v = refer_on(
+            "mix.csv",
+            &format!("id,due\n1,{}\n2,{}\n", cells[0], cells[1]),
+        );
+        let detail = finding(&v, "mixed_date_format", "B")["detail"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(detail.contains("23 Oct 2026"), "{cells:?}: {detail:?}");
+        assert!(command_for(&v, "due (B)").is_null(), "{cells:?}");
+    }
+    // A time would be lost under a plain date format.
+    let v = refer_on("timed.csv", "id,due\n1,23 Oct 2026 14:30\n2,24 Oct 2026\n");
+    assert_eq!(column(&v, "B")["class"], "date");
+    assert!(command_for(&v, "due (B)").is_null());
+}
+
+#[test]
+fn text_near_a_date_is_not_a_date() {
+    for cell in [
+        "31 Feb 2026",
+        "2026/13/01",
+        "2026/10",
+        "Oct 2026",
+        "23 Octopus 2026",
+        "Sept 5, 2026",
+        "1 March",
+        "5 may 26",
+        "2024.1.5",
+        "Mark 5, 2026",
+    ] {
+        let v = refer_on(
+            "near.csv",
+            &format!("id,note\n1,\"{cell}\"\n2,\"{cell}\"\n"),
+        );
+        assert_ne!(column(&v, "B")["class"], "date", "{cell:?}");
+    }
+}

@@ -41,6 +41,8 @@ pub enum Class {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DateLayout {
     Iso,
+    /// Every cell in one other layout that reads one way: `23 Oct 2026`.
+    Fixed,
     DayFirst,
     MonthFirst,
     /// Every non-ISO cell reads both ways: no part is over 12.
@@ -51,10 +53,11 @@ pub enum DateLayout {
 
 impl DateLayout {
     /// The layout as xled's format tokens spell it, for the reading and the
-    /// findings: `D/M/Y`, `M/D/Y`.
-    pub fn label(self) -> &'static str {
+    /// findings: `D/M/Y`, `M/D/Y`, `D MMM YYYY`.
+    pub fn label(self, col: &Column) -> &str {
         match self {
             DateLayout::Iso => "ISO",
+            DateLayout::Fixed => &col.dates.fixed[0].0,
             DateLayout::DayFirst => "D/M/Y",
             DateLayout::MonthFirst => "M/D/Y",
             DateLayout::Ambiguous => "D/M or M/D",
@@ -65,8 +68,11 @@ impl DateLayout {
 
 pub fn date_layout(col: &Column) -> DateLayout {
     let d = &col.dates;
-    if d.numeric == 0 {
-        return DateLayout::Iso;
+    match (d.iso > 0, d.numeric > 0, d.fixed.len()) {
+        (_, false, 0) => return DateLayout::Iso,
+        (false, false, 1) => return DateLayout::Fixed,
+        (_, _, 1..) => return DateLayout::Mixed,
+        _ => {}
     }
     match (d.iso > 0, d.day_first.is_some(), d.month_first.is_some()) {
         (true, _, _) | (_, true, true) => DateLayout::Mixed,
@@ -287,7 +293,7 @@ pub fn resolve_with_top(col: &Column, top: usize) -> Resolved {
         let mixed = col.nonblank - dates;
         let mut label = String::from("date");
         if layout != DateLayout::Iso {
-            label.push_str(&format!(" · {}", layout.label()));
+            label.push_str(&format!(" · {}", layout.label(col)));
         }
         if mixed > 0 {
             label.push_str(" · MIXED");
@@ -297,7 +303,9 @@ pub fn resolve_with_top(col: &Column, top: usize) -> Resolved {
         } else {
             match layout {
                 DateLayout::Iso => None,
-                DateLayout::DayFirst | DateLayout::MonthFirst => Some("not ISO".into()),
+                DateLayout::Fixed | DateLayout::DayFirst | DateLayout::MonthFirst => {
+                    Some("not ISO".into())
+                }
                 DateLayout::Ambiguous => Some("layout unknown".into()),
                 DateLayout::Mixed => Some("mixed layouts".into()),
             }
