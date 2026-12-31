@@ -91,10 +91,12 @@ pub fn render(name: &str, path: Option<&str>, scan: &Scan, refer: bool, top: usi
             if scan.preamble == 1 { "" } else { "s" }
         ),
     };
+    let columns = scan.columns.len();
     out.push_str(&format!(
-        "  {} columns × {} rows       {}       {}\n",
-        scan.columns.len(),
+        "  {columns} column{} × {} row{}       {}       {}\n",
+        if columns == 1 { "" } else { "s" },
         group(scan.data_rows),
+        if scan.data_rows == 1 { "" } else { "s" },
         header_desc,
         human_size(scan.bytes),
     ));

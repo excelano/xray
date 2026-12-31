@@ -8,7 +8,7 @@
 //! by policy — real client data never enters this repo.
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
 
@@ -25,10 +25,19 @@ fn run(args: &[&str]) -> (String, i32) {
 
 /// Run xray with `input` on stdin rather than a file argument.
 fn run_piped(args: &[&str], input: &[u8]) -> (String, i32) {
+    let out = run_piped_output(args, input);
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        out.status.code().unwrap_or(-1),
+    )
+}
+
+fn run_piped_output(args: &[&str], input: &[u8]) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_xray"))
         .args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
         .spawn()
         .expect("failed to run xray");
     child
@@ -37,11 +46,7 @@ fn run_piped(args: &[&str], input: &[u8]) -> (String, i32) {
         .expect("no stdin")
         .write_all(input)
         .expect("failed to write to xray's stdin");
-    let out = child.wait_with_output().expect("failed to wait for xray");
-    (
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        out.status.code().unwrap_or(-1),
-    )
+    child.wait_with_output().expect("failed to wait for xray")
 }
 
 fn profile(path: &str) -> Value {
@@ -481,6 +486,33 @@ fn the_json_says_which_xray_wrote_it() {
     let (version, _) = run(&["--version"]);
     let named = format!("xray {} (skill ", v["xray"].as_str().unwrap());
     assert!(version.trim().starts_with(&named), "{version:?}");
+}
+
+#[test]
+fn film_uses_singular_only_for_a_count_of_one() {
+    for (input, expected) in [
+        ("1\n", "1 column × 1 row"),
+        ("1,2\n", "2 columns × 1 row"),
+        ("1\n2\n", "1 column × 2 rows"),
+        ("", "0 columns × 0 rows"),
+    ] {
+        let (stdout, code) = run_piped(&["--color", "never", "--no-header"], input.as_bytes());
+        assert_eq!(code, 0);
+        assert!(stdout.contains(&format!("FILM\n  {expected} ")), "{stdout}");
+    }
+}
+
+#[test]
+fn header_error_uses_singular_only_for_a_count_of_one() {
+    for (input, expected) in [
+        ("a\n", "only 1 row in view"),
+        ("a\nb\n", "only 2 rows in view"),
+    ] {
+        let out = run_piped_output(&["--header", "3"], input.as_bytes());
+        assert_eq!(out.status.code(), Some(1));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(expected), "{stderr}");
+    }
 }
 
 #[test]

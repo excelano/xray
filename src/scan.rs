@@ -975,7 +975,10 @@ pub fn scan<R: Read>(
                 std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
                     if n > last {
-                        format!("--header {n} is past the last row (only {last} rows in view)")
+                        format!(
+                            "--header {n} is past the last row (only {last} row{} in view)",
+                            if last == 1 { "" } else { "s" }
+                        )
                     } else {
                         format!("--header {n} is a blank line")
                     },
