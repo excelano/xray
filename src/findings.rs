@@ -157,6 +157,24 @@ fn case_variants(col: &Column) -> Vec<Vec<String>> {
     out.into_iter().map(|(_, forms)| forms).collect()
 }
 
+/// The likely cause of the ragged rows and the repair it calls for. A stray
+/// delimiter only ever adds a field, so a short row has lost something instead.
+fn ragged_diagnosis(scan: &Scan) -> (String, &'static str) {
+    let width = scan.columns.len();
+    let wide = scan.ragged.iter().filter(|(_, n)| *n > width).count();
+    let short = scan.ragged.len() - wide;
+    let wide_cause = "likely stray commas in an unquoted cell";
+    let short_cause = "likely missing cells or a line break in an unquoted cell";
+    match (wide, short) {
+        (_, 0) => (wide_cause.into(), "repair the stray delimiters"),
+        (0, _) => (short_cause.into(), "restore the missing cells"),
+        _ => (
+            format!("{wide} too wide, {wide_cause}; {short} too short, {short_cause}"),
+            "repair the stray delimiters and restore the missing cells",
+        ),
+    }
+}
+
 /// The xled format a date column converts under, when one format reads every
 /// non-ISO cell: a proven order, one separator, one year width, no times.
 fn date_format(col: &Column) -> Option<String> {
@@ -231,14 +249,16 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
         } else {
             String::new()
         };
+        let (cause, _) = ragged_diagnosis(scan);
         out.push(Finding {
             group: Group::Correctness,
             kind: "ragged_row",
             column: None,
-            subject: format!("ragged row{}", if scan.ragged.len() == 1 { "" } else { "s" }),
-            detail: format!(
-                "row {row} has {fields} fields; table is {width} wide{more} — likely stray commas in an unquoted cell"
+            subject: format!(
+                "ragged row{}",
+                if scan.ragged.len() == 1 { "" } else { "s" }
             ),
+            detail: format!("row {row} has {fields} fields; table is {width} wide{more} — {cause}"),
         });
     }
     for (row, sample) in &scan.total_rows {
@@ -676,6 +696,7 @@ pub fn referral(scan: &Scan, path: Option<&str>) -> Vec<Referral> {
         });
     }
     if !scan.ragged.is_empty() {
+        let (_, repair) = ragged_diagnosis(scan);
         refs.push(Referral {
             trigger: format!(
                 "{} ragged row{}",
@@ -683,7 +704,7 @@ pub fn referral(scan: &Scan, path: Option<&str>) -> Vec<Referral> {
                 if scan.ragged.len() == 1 { "" } else { "s" }
             ),
             tool: "xled",
-            action: "repair the stray delimiters; every later address depends on the width".into(),
+            action: format!("{repair}; every later address depends on the width"),
             command: None,
         });
     }

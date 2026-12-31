@@ -1038,6 +1038,50 @@ fn a_cell_missing_from_a_short_row_counts_as_blank() {
 }
 
 #[test]
+fn a_ragged_row_is_explained_by_the_way_it_misses_the_width() {
+    let ragged = |name: &str, rows: &str| {
+        let v = refer_on(name, &format!("id,name,city\n1,Ann,Oslo\n{rows}"));
+        let detail = v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["kind"] == "ragged_row")
+            .expect("no ragged_row finding")["detail"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let action = referrals(&v)
+            .iter()
+            .find(|r| r["trigger"].as_str().unwrap().contains("ragged row"))
+            .expect("no ragged referral")["action"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        (detail, action)
+    };
+
+    let (detail, action) = ragged("wide.csv", "2,Bob,Rome,Italy\n");
+    assert!(detail.contains("stray commas"), "detail {detail:?}");
+    assert!(!detail.contains("missing cells"), "detail {detail:?}");
+    assert!(action.contains("stray delimiters"), "action {action:?}");
+
+    // A stray comma adds a field; it cannot be why a row has too few.
+    let (detail, action) = ragged("short.csv", "2,Bob\n");
+    assert!(detail.contains("missing cells"), "detail {detail:?}");
+    assert!(!detail.contains("stray commas"), "detail {detail:?}");
+    assert!(action.contains("missing cells"), "action {action:?}");
+    assert!(!action.contains("stray delimiters"), "action {action:?}");
+
+    let (detail, action) = ragged("both.csv", "2,Bob\n3,Cy,Rome,Italy\n");
+    for cause in ["1 too wide", "1 too short", "stray commas", "missing cells"] {
+        assert!(detail.contains(cause), "detail {detail:?} lacks {cause}");
+    }
+    for repair in ["stray delimiters", "missing cells"] {
+        assert!(action.contains(repair), "action {action:?} lacks {repair}");
+    }
+}
+
+#[test]
 fn top_sets_categorical_depth_in_human_and_json_output() {
     let mut input = String::from("kind\n");
     for (letter, count) in ('A'..='L').zip((1..=12).rev()) {

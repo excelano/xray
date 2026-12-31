@@ -77,7 +77,7 @@ is nothing to hand off.
 |---|---|---|---|
 | preamble rows above the header | xled | read with `--no-header`, crop, promote the header row | `xled --no-header '4:$ crop` ⏎ `1 header' file.csv` |
 | pre-aggregated row *n* | xled | crop past the summary line before aggregating | — |
-| *n* ragged rows | xled | repair the stray delimiters; later addresses depend on the width | — |
+| *n* ragged rows | xled | repair the stray delimiters (rows too wide) or restore the missing cells (rows too short); later addresses depend on the width | — |
 | *col* is currency text | xled | strip the formatting before any math | `xled '[col] s/[$,]//g' file.csv` |
 | *col* is D/M/Y (or M/D/Y) dates | xled | convert to ISO with `date()` under that layout | `xled '[col] = date([col], "D/M/YYYY")' file.csv`, when one separator and one year width read every cell, none carries a time, and the column has a name |
 | *col* reads D/M or M/D | xled | confirm the layout at the source, then convert with `date()` | — |
@@ -142,7 +142,7 @@ render with `!`; structure with `·`.
 | `no_data` | the input is empty, or a header with nothing under it. Pre-empts every other finding: with no rows there is nothing else to say |
 | `non_utf8` | bytes that are not valid UTF-8 (shown as �); usually a Windows-1252 export — transcode before anything reads it |
 | `buried_header` | a preamble/title block sits above the real header row |
-| `ragged_row` | a row's field count differs from the table width (usually a stray comma in an unquoted cell) |
+| `ragged_row` | a row's field count differs from the table width (too wide: usually a stray comma in an unquoted cell; too short: missing cells or a line break in an unquoted cell) |
 | `total_row` | a pre-aggregated summary line (blank label column, an aggregated value) — not data |
 
 **Type safety** (a naïve cast, parse or comparison will corrupt or miss a value; column-scoped):
