@@ -766,7 +766,10 @@ impl StackWatch {
         }
         if repeat {
             self.found.push(StackedHeader { row, repeat: true });
-        } else if self.seen_data && self.could_be_header(rec) {
+        } else if self.seen_data
+            && could_be_header(rec)
+            && (self.after_gap || self.shares_a_name(rec))
+        {
             self.candidate = Some((row, rec.clone(), self.after_gap));
         }
         // A lone cell after the gap may be the next table's title.
@@ -782,33 +785,10 @@ impl StackWatch {
             && cells.next().is_none()
     }
 
-    /// Adjacent, distinct labels with at least one text cell. Without a gap,
-    /// accept years only where the first table used the same column names.
-    fn could_be_header(&self, rec: &csv::StringRecord) -> bool {
-        const PLACEHOLDERS: [&str; 8] =
-            ["tbd", "tbn", "tba", "n/a", "none", "null", "unknown", "-"];
-        let mut cells = rec.iter().map(str::trim).skip_while(|c| c.is_empty());
-        let mut has_text = false;
-        let mut count = 0;
-        for cell in cells.by_ref().take_while(|c| !c.is_empty()) {
-            match classify(cell) {
-                Kind::Text => has_text = true,
-                Kind::Bool => {}
-                Kind::Int if is_year(cell) => {
-                    if !self.after_gap && self.header.get(count).is_none_or(|h| h != cell) {
-                        return false;
-                    }
-                }
-                _ => return false,
-            }
-            count += 1;
-        }
-        if !has_text || count < 2 || cells.any(|c| !c.is_empty()) {
-            return false;
-        }
-        let names = names(rec.iter());
-        !names.iter().any(|n| PLACEHOLDERS.contains(&n.as_str()))
-            && names.iter().collect::<HashSet<_>>().len() == names.len()
+    /// Without a gap, a row of statuses (`Bob,pending,waived`) has the same
+    /// shape as a header, so only a column name in common tells them apart.
+    fn shares_a_name(&self, rec: &csv::StringRecord) -> bool {
+        names(rec.iter()).iter().any(|n| self.header.contains(n))
     }
 
     /// Without a gap, require two labels over typed values. A single change
@@ -850,6 +830,28 @@ fn names<'a>(cells: impl Iterator<Item = &'a str>) -> Vec<String> {
         .map(|c| c.trim().to_lowercase())
         .filter(|c| !c.is_empty())
         .collect()
+}
+
+/// Two or more adjacent, distinct labels, at least one of them text and none a
+/// placeholder.
+fn could_be_header(rec: &csv::StringRecord) -> bool {
+    const PLACEHOLDERS: [&str; 8] = ["tbd", "tbn", "tba", "n/a", "none", "null", "unknown", "-"];
+    let mut cells = rec.iter().map(str::trim).skip_while(|c| c.is_empty());
+    let mut has_text = false;
+    for cell in cells.by_ref().take_while(|c| !c.is_empty()) {
+        match classify(cell) {
+            Kind::Text => has_text = true,
+            Kind::Bool => {}
+            Kind::Int if is_year(cell) => {}
+            _ => return false,
+        }
+    }
+    let names = names(rec.iter());
+    has_text
+        && names.len() >= 2
+        && cells.all(str::is_empty)
+        && !names.iter().any(|n| PLACEHOLDERS.contains(&n.as_str()))
+        && names.iter().collect::<HashSet<_>>().len() == names.len()
 }
 
 fn is_year(cell: &str) -> bool {

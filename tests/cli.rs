@@ -1324,9 +1324,9 @@ fn a_second_header_below_a_blank_row_is_a_stacked_table() {
 }
 
 #[test]
-fn a_different_header_can_start_a_stacked_table_without_a_blank_row() {
+fn a_header_sharing_a_name_starts_a_stacked_table_without_a_blank_row() {
     for input in [
-        "Dept,Apps,Cost\nFire,3,10\nVendor,Count,Rate\nAcme,9,1.5\n",
+        "Dept,Apps,Cost\nFire,3,10\nVendor,Count,Cost\nAcme,9,1.5\n",
         "Dept,2024,2025\nFire,3,10\nVendor,2024,2025\nAcme,9,1\n",
     ] {
         let details = table_details(&refer_on("adjacent.csv", input));
@@ -1360,6 +1360,9 @@ fn data_and_section_titles_do_not_start_a_stacked_table() {
         "Dept,Apps,Cost\nFire,3,10\nContractors,,\nAcme,9,1.5\n",
         "Name,Role,Rate\nAnn,Dev,100\nBob,PM,pending\nCy,Dev,120\n",
         "Name,Rate,Hours\nAnn,100,8\nBob,pending,\nCy,120,9\n",
+        "Name,Rate,Hours\nAnn,100,8\nBob,pending,waived\nCy,120,9\n",
+        "Task,Start,End\nA,2024-01-02,2024-02-01\nB,on hold,not set\nC,2024-03-01,2024-04-01\n",
+        "Subject,Age,Score,Weight\nS1,34,88,70\nS2,refused,absent,missing\nS3,41,90,65\n",
         "Name,Active,Paid\nAnn,Y,N\nBob,N,Y\nCy,1,0\n",
         "Dept,Apps,Cost\nFire,3,10\nAcme,Pending,Review\n\nEMS,4,11\n",
         "Dept,Apps,Cost\nFire,3,10\nAcme,2024,2025\nEMS,4,11\n",
