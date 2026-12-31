@@ -765,6 +765,34 @@ fn a_tab_file_names_its_delimiter_unless_the_extension_does() {
 }
 
 #[test]
+fn a_comma_that_may_be_a_decimal_mark_gets_no_strip_command() {
+    // Stripping the comma would turn 99,50 into 9950.
+    for cell in ["99,50", "1.234,56", "1234,567", "0,125", "$5,5"] {
+        let v = refer_on("eu.csv", &format!("id;amt\n1;{cell}\n2;1,200\n"));
+        assert!(
+            command_for(&v, "currency text").is_null(),
+            "{cell} carries a command"
+        );
+        let detail = finding(&v, "currency_text", "B")["detail"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(detail.contains(cell), "detail {detail:?}");
+        assert!(detail.contains("decimal mark"), "detail {detail:?}");
+        assert!(!detail.contains("thousands commas"), "detail {detail:?}");
+    }
+}
+
+#[test]
+fn a_comma_that_groups_digits_still_gets_the_strip_command() {
+    for cell in ["1,200", "$1,200.50", "-12,345,678", "$ 1,200", "12,34,567"] {
+        let v = refer_on("us.csv", &format!("id;amt\n1;{cell}\n2;$20\n"));
+        let cmd = currency_command(&v);
+        assert!(cmd.contains("[amt] s/[$,]//g"), "{cell}: command {cmd:?}");
+    }
+}
+
+#[test]
 fn the_human_referral_prints_every_line_of_a_command() {
     let path = "fixtures/messy/titled_spend.csv";
     let (plain, code) = run(&["--color", "never", path]);

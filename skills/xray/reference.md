@@ -78,7 +78,7 @@ is nothing to hand off.
 | preamble rows above the header | xled | read with `--no-header`, crop, promote the header row | `xled --no-header '4:$ crop` ⏎ `1 header' file.csv` |
 | pre-aggregated row *n* | xled | crop past the summary line before aggregating | — |
 | *n* ragged rows | xled | repair the stray delimiters (rows too wide) or restore the missing cells (rows too short); later addresses depend on the width | — |
-| *col* is currency text | xled | strip the formatting before any math | `xled '[col] s/[$,]//g' file.csv` |
+| *col* is currency text | xled | strip the formatting before any math | `xled '[col] s/[$,]//g' file.csv`, when every comma groups digits; none when one may be a decimal mark (`99,50`), where the action is to confirm that first |
 | *col* is D/M/Y (or M/D/Y) dates | xled | convert to ISO with `date()` under that layout | `xled '[col] = date([col], "D/M/YYYY")' file.csv`, when one separator and one year width read every cell, none carries a time, and the column has a name |
 | *col* reads D/M or M/D | xled | confirm the layout at the source, then convert with `date()` | — |
 | *col* mixes date layouts | xled | separate the layouts first; `date()` reads one at a time | — |
@@ -152,7 +152,7 @@ render with `!`; structure with `·`.
 | `leading_zero` | leading-zero text — a numeric cast strips the zeros |
 | `long_id` | a 16+-digit numeric ID — exceeds exact number range, keep as text |
 | `scientific_notation` | values in E-notation — Excel's export form for a long number; an ID here is unrecoverable |
-| `currency_text` | `$`/comma currency (optionally plus float-precision noise) — de-currency before math |
+| `currency_text` | `$`/comma currency (optionally plus float-precision noise) — de-currency before math. Names a cell such as `99,50` or `1.234,56` when its comma may be a decimal mark, which stripping would corrupt |
 | `mixed_type` | a numeric-dominant column with stray non-numeric values (`num()` skips them), a date column with stray non-date values, or a boolean-dominant column with stray non-boolean sentinels |
 | `mixed_bool` | a boolean column mixing spelling families — normalize before logic |
 | `case_variant` | a text column holding values that differ only in case (`Active` / `active`), padding set aside — a group-by or join splits them. An id-named column and a value holding a digit are left out, since case-sensitive keys differ by case on purpose |

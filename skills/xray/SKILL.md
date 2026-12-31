@@ -146,8 +146,11 @@ that is the discipline xled and xql rely on. The consequences to internalize:
   source; xled refuses to guess the same question.
 
 Currency (`$1,200.00`) is reported as `text · currency`, not a number — the `$` and
-thousands commas make it a string until xled strips them. When xray flags float-precision
-noise (`449.29999999999995`), that is an already-damaged value, not xray's rounding.
+thousands commas make it a string until xled strips them. A comma that may be a decimal
+mark (`99,50`, `1.234,56`) lands in the same class with no command: confirm which it is
+before stripping, because removing a decimal comma turns `99,50` into `9950`. When xray
+flags float-precision noise (`449.29999999999995`), that is an already-damaged value, not
+xray's rounding.
 
 ## Worked reading
 

@@ -441,7 +441,12 @@ pub fn findings(scan: &Scan) -> Vec<Finding> {
                     kind: "currency_text",
                     column: at.clone(),
                     subject: format!("{name} is currency text, not a number"),
-                    detail: format!("{seen}{noise}; de-currency before math"),
+                    detail: match &col.decimal_comma {
+                        Some(cell) => format!(
+                            "the comma in {cell} may be a decimal mark{noise}; removing one would change the value, so confirm first"
+                        ),
+                        None => format!("{seen}{noise}; de-currency before math"),
+                    },
                 });
             }
             _ => {}
@@ -740,11 +745,22 @@ pub fn referral(scan: &Scan, path: Option<&str>) -> Vec<Referral> {
         match r.class {
             Class::Currency => {
                 trapped = true;
+                let (action, command) = if col.decimal_comma.is_some() {
+                    (
+                        "confirm whether the comma is a decimal mark, then convert to plain numbers",
+                        None,
+                    )
+                } else {
+                    (
+                        "strip the formatting before any math",
+                        path.map(|p| xled_command(scan, p, &[&format!("{addr} s/[$,]//g")])),
+                    )
+                };
                 refs.push(Referral {
                     trigger: format!("{label} is currency text"),
                     tool: "xled",
-                    action: "strip the formatting before any math".into(),
-                    command: path.map(|p| xled_command(scan, p, &[&format!("{addr} s/[$,]//g")])),
+                    action: action.into(),
+                    command,
                 });
             }
             Class::Date => {

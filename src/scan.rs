@@ -202,6 +202,21 @@ fn looks_like_currency(s: &str) -> bool {
     !body.is_empty() && is_plain_decimal(body)
 }
 
+/// Whether every comma in a currency cell groups digits: `1,200.00`,
+/// `12,34,567`. Any other comma may be a decimal mark (`99,50`, `1.234,56`,
+/// `0,125`), and removing it would change the value.
+fn commas_group_digits(s: &str) -> bool {
+    let digits = s.trim_start_matches(|c: char| !c.is_ascii_digit());
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let groups: Vec<&str> = whole.split(',').collect();
+    let (first, last) = (groups[0], groups[groups.len() - 1]);
+    !fraction.contains(',')
+        && first.len() <= 3
+        && !first.starts_with('0')
+        && groups[1..].iter().all(|g| (2..=3).contains(&g.len()))
+        && last.len() == 3
+}
+
 fn is_plain_decimal(body: &str) -> bool {
     let mut dots = 0;
     let mut digits = 0;
@@ -245,6 +260,8 @@ pub struct Column {
     /// both. The finding names what it saw rather than assuming both.
     pub currency_symbol: bool,
     pub currency_grouping: bool,
+    /// The first currency cell whose comma may be a decimal mark.
+    pub decimal_comma: Option<String>,
     /// Cells carrying leading or trailing whitespace, and the first one seen.
     pub padded: usize,
     pub pad_example: Option<String>,
@@ -288,6 +305,7 @@ impl Column {
             float_noise: false,
             currency_symbol: false,
             currency_grouping: false,
+            decimal_comma: None,
             padded: 0,
             pad_example: None,
             dates: DateTally::default(),
@@ -378,7 +396,13 @@ impl Column {
             }
             Kind::Currency => {
                 self.currency_symbol |= trimmed.starts_with('$');
-                self.currency_grouping |= trimmed.contains(',');
+                if trimmed.contains(',') {
+                    self.currency_grouping = true;
+                    if !commas_group_digits(trimmed) {
+                        self.decimal_comma
+                            .get_or_insert_with(|| trimmed.to_string());
+                    }
+                }
                 let body: String = trimmed
                     .trim_start_matches('$')
                     .chars()
