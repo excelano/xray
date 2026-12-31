@@ -31,7 +31,7 @@ FINDINGS  (5)   1 correctness · 3 type safety · 1 structure
 
 Every job on a messy CSV starts the same way: orient before acting. What are the columns, what type is each *really*, how many rows, how many blanks, what's the delimiter, is a header even on the first row? That first-contact profiling has been scattered across half a dozen general tools (`qsv`, `csvstat`, `datamash`, `head`), none of which quite answers the question you actually have, which is not "what's the mean of column 4" but *"what's going to break when I touch this?"*
 
-xray answers that. Its **findings** register is a ranked problem list, not more statistics: ragged rows, total rows masquerading as data, leading-zero IDs a cast would mangle, currency trapped as text, mixed-type columns, headers buried under title rows, values padded with spaces or split by case, dates a parser will read the wrong way round. Everything it flags is damage that would corrupt a later step, and `--refer` names the tool that fixes each finding.
+xray answers that. Its **findings** register is a ranked problem list, not more statistics: ragged rows, total rows masquerading as data, leading-zero IDs a cast would mangle, currency trapped as text, mixed-type columns, headers buried under title rows, two tables in one file, values padded with spaces or split by case, dates a parser will read the wrong way round. Everything it flags is damage that would corrupt a later step, and `--refer` names the tool that fixes each finding.
 
 It is stringly-typed on purpose. `02134` is text, not the number 2134; an 18-digit ID is text, not a rounded float, because silently coercing those is the surprise xray exists to catch. And it only ever *observes*: it never edits a value, drops a row, or filters a result. The day it grows a `--where` it has become a worse query tool.
 
@@ -44,7 +44,7 @@ xray is the read-only member of the tabular family, small tools for messy tabula
 - **[xshape](https://github.com/excelano/xshape)** changes the *shape* of the grid, and never touches the values.
 - **[xql](https://github.com/excelano/xql)** queries the row *set*: filter, aggregate, group, sort.
 
-A join needs a second table, which is a SQL engine's job (DuckDB, for one), and converting between office formats is [this2that](https://github.com/excelano/this2that)'s. The others act on the data; xray only looks. With `--refer`, its findings hand you off: a buried header, total rows, currency text, padding and day/month dates go to xled, and once those columns are clean, filtering and aggregating go to xql.
+A join needs a second table, which is a SQL engine's job (DuckDB, for one), and converting between office formats is [this2that](https://github.com/excelano/this2that)'s. The others act on the data; xray only looks. With `--refer`, its findings hand you off: a buried header, total rows, currency text, padding and day/month dates go to xled, cells packed with several values go to xshape, and once those columns are clean, filtering and aggregating go to xql.
 
 ## Install
 

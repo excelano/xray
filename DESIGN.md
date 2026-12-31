@@ -36,7 +36,7 @@ xray images a table and hands back a reading in three registers, always on, plus
 
 **The findings** — the diagnostic problem list, the reason xray exists rather than aliasing csvstat. Not more statistics: the *damage* that will bite a later step. Grouped and ranked most-severe-first (correctness → type safety → structure), under a headline verdict. Severity is a two-level glyph, `!` (will bite you) and `·` (worth knowing), reinforced by color and never carried by color alone. The kinds and the rule for each are in `skills/xray/reference.md`.
 
-**The referral** *(opt-in, `--refer`)* — names the family tool that treats each finding, and the command where the repair is one unambiguous invocation: structure and value repairs go to xled, filtering or aggregating once the columns are clean goes to xql. **Off by default.** The primary user is Claude, who already knows the family, and a default referral would repeat what it knows; a human learning the stack asks for it.
+**The referral** *(opt-in, `--refer`)* — names the family tool that treats each finding, and the command where the repair is one unambiguous invocation: structure and value repairs go to xled, exploding a cell that packs several values goes to xshape, filtering or aggregating once the columns are clean goes to xql. **Off by default.** The primary user is Claude, who already knows the family, and a default referral would repeat what it knows; a human learning the stack asks for it.
 
 ### Where the findings come from
 

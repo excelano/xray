@@ -90,20 +90,22 @@ how much preamble sits above it), byte size, delimiter, encoding, BOM, line endi
 as text` flag, not as a number. A column whose values are all distinct and cover every
 row is tagged `· unique key` — useful context, not a problem.
 
-**FINDINGS** — the ranked problem list, most severe first, in three groups:
-`correctness` (the data is wrong: no data rows, a non-UTF-8 file, ragged rows,
-pre-aggregated total rows, a buried header) → `type safety` (a value will be corrupted or
-missed by a naïve cast, parse or comparison: leading-zero text, 16+-digit IDs, E-notation,
-currency text, mixed types, mixed boolean spellings, padded values, case variants, non-ISO,
-ambiguous or mixed date layouts) → `structure` (shape smells: a BOM, mixed line endings,
-empty/spacer columns, constant columns, duplicate keys, sparse columns, duplicate
-headers). Correctness and type-safety items are marked `!`; structure notes are marked
-`·`. A clean file prints `FINDINGS  (0)   clean — nothing flagged`.
+**FINDINGS** — the ranked problem list, most severe first, in three groups: `correctness`
+(the data is wrong: no data rows, a non-UTF-8 file, ragged rows, pre-aggregated total
+rows, a buried header, several tables in one file) → `type safety` (a value will be
+corrupted or missed by a naïve cast, parse or comparison: leading-zero text, 16+-digit
+IDs, E-notation, currency text, mixed types, mixed boolean spellings, padded values, case
+variants, leftover HTML or backslash escaping, non-ISO, ambiguous or mixed date layouts) →
+`structure` (shape smells: a BOM, mixed line endings, empty/spacer columns, constant
+columns, duplicate keys, multi-value cells, sparse columns, duplicate headers).
+Correctness and type-safety items are marked `!`; structure notes are marked `·`. A clean
+file prints `FINDINGS  (0)   clean — nothing flagged`.
 
 **REFERRAL** (only with `--refer`) — hands each hazard to the sibling that treats it,
-naming the column it is about: preamble and pre-aggregated and ragged rows → xled;
-currency text, dates, padding and case variants → xled; leading-zero and long-ID columns →
-xled, where the right move is to leave them alone; numbers trapped as text → xql once those columns are clean.
+naming the column it is about: preamble, stacked tables, pre-aggregated and ragged rows →
+xled; currency text, dates, padding and case variants → xled; multi-value cells → xshape;
+leading-zero and long-ID columns → xled, where the right move is to leave them alone;
+numbers trapped as text → xql once those columns are clean.
 
 Where the repair is a single unambiguous invocation, the referral prints **the command**
 on the line beneath it, already addressed to this file's name and headers:

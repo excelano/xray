@@ -19,7 +19,7 @@ output file, because xray does not mutate.
 
 | Flag | Meaning |
 |---|---|
-| `--refer` | also print the REFERRAL block: which family tool (xled / xql) treats each finding, named by column, with a runnable command where the repair is unambiguous. Off by default — the profile stands on its own — but an agent should always pass it |
+| `--refer` | also print the REFERRAL block: which family tool (xled / xshape / xql) treats each finding, named by column, with a runnable command where the repair is unambiguous. Off by default — the profile stands on its own — but an agent should always pass it |
 | `--json` | emit the profile as JSON instead of the human render. Always plain (no color). Stable `class` / `kind` / `column` keys for a machine reader |
 | `--top <N>` | set the maximum number of frequent values for categorical columns in the human detail and JSON `top` array; positive integer. Without it, existing defaults remain: 4 in the human detail and 10 in JSON |
 | `--header <ROW>` | set the header row explicitly, 1-based, counting blank lines as every row number here does. `0` means the file has no header (row 1 is data). Out of range, or a blank line, is an error, not a clamp. Omit to auto-detect a buried header |
@@ -68,6 +68,10 @@ The header line tallies the groups, e.g. `FINDINGS  (7)   2 correctness · 4 typ
 Glyphs: `!` for correctness and type-safety items (they will corrupt data), `·` for
 structure notes (shape smells).
 
+Four or more sparse, empty or spacer columns share one line that lists them and counts as
+that many in the numbering, so a wide file keeps its other findings in sight. `--json`
+still has one entry per column.
+
 ### REFERRAL — opt-in hand-off (`--refer` only)
 
 Hands each hazard to the treating tool, naming the column it is about. Empty when there
@@ -76,6 +80,7 @@ is nothing to hand off.
 | Trigger | Tool | Action | Command |
 |---|---|---|---|
 | preamble rows above the header | xled | read with `--no-header`, crop, promote the header row | `xled --no-header '4:$ crop` ⏎ `1 header' file.csv` |
+| *n* tables stacked, or side by side | xled | crop to one table at a time, then profile each | — |
 | pre-aggregated row *n* | xled | crop past the summary line before aggregating | — |
 | *n* ragged rows | xled | repair the stray delimiters (rows too wide) or restore the missing cells (rows too short); later addresses depend on the width | — |
 | *col* is currency text | xled | strip the formatting before any math | `xled '[col] s/[$,]//g' file.csv`, when every comma groups digits; none when one may be a decimal mark (`99,50`), where the action is to confirm that first |
@@ -84,6 +89,8 @@ is nothing to hand off.
 | *col* mixes date layouts | xled | separate the layouts first; `date()` reads one at a time | — |
 | *cols* padded | xled | trim before any join or comparison | `xled '[col] s/^\s+\|\s+$//g' file.csv`, one line per padded column |
 | *cols* case variants | xled | choose the spelling, then normalize | — |
+| *cols* escaped text | xled | replace each entity or escape with the character it stands for | — |
+| *cols* multi-value cells | xshape | `explode` on the line break, one row per value; columns packed in step pair up line by line, so check for that first | — |
 | *cols* stay text | xled | a numeric cast strips the zeros — cast at math time, not in the file | — |
 | numbers trapped as text | xql | filter or aggregate once those columns are clean | — |
 
@@ -143,6 +150,7 @@ render with `!`; structure with `·`.
 | `non_utf8` | bytes that are not valid UTF-8 (shown as �); usually a Windows-1252 export — transcode before anything reads it |
 | `buried_header` | a preamble/title block sits above the real header row |
 | `ragged_row` | a row's field count differs from the table width (too wide: usually a stray delimiter in an unquoted cell; too short: missing cells or a line break in an unquoted cell) |
+| `multiple_tables` | the file holds more than one table. Stacked: a header row below a blank row, with values under its text or repeating the first header. Side by side: headers that repeat across a blank column. Every column figure mixes the tables until they are separated |
 | `total_row` | a pre-aggregated summary line (blank label column, an aggregated value) — not data |
 
 **Type safety** (a naïve cast, parse or comparison will corrupt or miss a value; column-scoped):
@@ -157,6 +165,7 @@ render with `!`; structure with `·`.
 | `mixed_bool` | a boolean column mixing spelling families — normalize before logic |
 | `case_variant` | a text column holding values that differ only in case (`Active` / `active`), padding set aside — a group-by or join splits them. An id-named column and a value holding a digit are left out, since case-sensitive keys differ by case on purpose |
 | `whitespace_pad` | values with leading or trailing whitespace, any class — an equality test or join misses them |
+| `escaped_text` | cells holding HTML entities (`&amp;`, `&#39;`) or a backslash before a quote or `$` — the text will not match its clean spelling. Curly quotes and dashes are ordinary text and do not count |
 | `non_iso_date` | day/month dates in a proven order — a reader assuming the other order swaps day and month or rejects the cell |
 | `ambiguous_date` | day/month dates where no part is over 12, so every value reads both ways — confirm the layout at the source |
 | `mixed_date_format` | ISO beside day/month dates, or cells proving both orders — usually two sources merged |
@@ -171,6 +180,7 @@ render with `!`; structure with `·`.
 | `spacer_column` | a blank-header column that is entirely empty |
 | `constant_column` | one value repeated across every non-blank row |
 | `duplicate_key` | an id-like column that is *near*-unique (≥90 % distinct) but has a few duplicates — a key with stray dups |
+| `multi_value_cell` | cells with several values on separate lines (contract numbers, prices): every line short, all the same shape. Wrapped prose and addresses do not count |
 | `sparse_column` | fill between 1 % and 40 % — mostly blank |
 | `duplicate_header` | a header name repeats an earlier column's |
 

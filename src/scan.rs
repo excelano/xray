@@ -243,9 +243,6 @@ pub fn is_float_noise(s: &str) -> bool {
 /// wrapped prose or an address: every line is short and has the same shape, and
 /// the shape has a digit in it or repeats three times.
 fn is_value_list(cell: &str) -> bool {
-    if !cell.contains(['\n', '\r']) {
-        return false;
-    }
     let lines: Vec<&str> = cell
         .split(['\n', '\r'])
         .map(str::trim)
@@ -432,11 +429,17 @@ impl Column {
             self.pad_example.get_or_insert_with(|| raw.to_string());
         }
 
-        if is_value_list(trimmed) {
-            self.multi_value.add(trimmed);
-        }
-        if has_leftover_escapes(trimmed) {
-            self.escaped.add(trimmed);
+        // Few cells hold any of these bytes, so most skip both checks.
+        if trimmed
+            .bytes()
+            .any(|b| matches!(b, b'\n' | b'\r' | b'&' | b'\\'))
+        {
+            if is_value_list(trimmed) {
+                self.multi_value.add(trimmed);
+            }
+            if has_leftover_escapes(trimmed) {
+                self.escaped.add(trimmed);
+            }
         }
 
         let kind = classify(raw);
@@ -637,7 +640,7 @@ impl StackWatch {
     fn observe(&mut self, row: usize, rec: &csv::StringRecord) {
         self.after_gap |= row > self.last_row + 1;
         self.last_row = row;
-        if filled(rec) == 0 {
+        if rec.iter().all(|c| c.trim().is_empty()) {
             self.after_gap = true;
             self.candidate = None;
             return;
