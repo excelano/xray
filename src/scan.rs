@@ -470,6 +470,33 @@ impl Terminators {
     }
 }
 
+/// 1-based row numbers as xled counts them: a blank line is a row, though the
+/// CSV reader skips it without a record.
+struct RowCounter {
+    row: usize,
+}
+
+impl RowCounter {
+    /// The number of the record the reader began looking for at byte `start`,
+    /// which is ahead of any blank lines it skipped.
+    fn next(&mut self, text: &[u8], start: usize) -> usize {
+        let mut rest = &text[start..];
+        if text[..start].ends_with(b"\r") {
+            rest = rest.strip_prefix(b"\n").unwrap_or(rest);
+        }
+        while let Some(after) = rest
+            .strip_prefix(b"\r\n")
+            .or_else(|| rest.strip_prefix(b"\n"))
+            .or_else(|| rest.strip_prefix(b"\r"))
+        {
+            self.row += 1;
+            rest = after;
+        }
+        self.row += 1;
+        self.row
+    }
+}
+
 /// The whole-file reading produced by one streaming pass.
 pub struct Scan {
     pub columns: Vec<Column>,
@@ -713,9 +740,12 @@ pub fn scan<R: Read>(
     // Buffer the look-ahead window.
     let mut records = rdr.records();
     let mut buf: Vec<csv::StringRecord> = Vec::new();
+    let mut counter = RowCounter { row: 0 };
+    let mut rows: Vec<usize> = Vec::new();
     for rec in records.by_ref() {
         let rec = rec?;
         endings.before(text, start_of(&rec));
+        rows.push(counter.next(text, start_of(&rec)));
         buf.push(rec);
         if buf.len() >= LOOKAHEAD {
             break;
@@ -729,16 +759,18 @@ pub fn scan<R: Read>(
     let (header_present, header_idx) = match header_choice {
         Some(0) => (false, 0),
         Some(n) => {
-            if n > buf.len() {
-                return Err(std::io::Error::new(
+            let last = rows[rows.len() - 1];
+            let idx = rows.binary_search(&n).map_err(|_| {
+                std::io::Error::new(
                     std::io::ErrorKind::InvalidInput,
-                    format!(
-                        "--header {n} is past the last row (only {} rows in view)",
-                        buf.len()
-                    ),
-                ));
-            }
-            (true, n - 1)
+                    if n > last {
+                        format!("--header {n} is past the last row (only {last} rows in view)")
+                    } else {
+                        format!("--header {n} is a blank line")
+                    },
+                )
+            })?;
+            (true, idx)
         }
         None => (true, detect_header(&buf)),
     };
@@ -753,8 +785,8 @@ pub fn scan<R: Read>(
     };
 
     let mut columns: Vec<Column> = header_fields.into_iter().map(Column::new).collect();
-    let header_row = if header_present { header_idx + 1 } else { 0 };
-    let preamble = if header_present { header_idx } else { 0 };
+    let header_row = if header_present { rows[header_idx] } else { 0 };
+    let preamble = header_row.saturating_sub(1);
 
     let mut data_rows = 0usize;
     let mut ragged = Vec::new();
@@ -766,21 +798,21 @@ pub fn scan<R: Read>(
         process_row(
             rec,
             width,
-            pos + 1,
+            rows[pos],
             &mut columns,
             &mut data_rows,
             &mut ragged,
             &mut total_rows,
         );
     }
-    // Streamed remainder (absolute index continues past the buffer).
-    for (offset, rec) in records.enumerate() {
+    // Streamed remainder.
+    for rec in records {
         let rec = rec?;
         endings.before(text, start_of(&rec));
         process_row(
             &rec,
             width,
-            buf.len() + offset + 1,
+            counter.next(text, start_of(&rec)),
             &mut columns,
             &mut data_rows,
             &mut ragged,

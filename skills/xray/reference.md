@@ -22,7 +22,7 @@ output file, because xray does not mutate.
 | `--refer` | also print the REFERRAL block: which family tool (xled / xql) treats each finding, named by column, with a runnable command where the repair is unambiguous. Off by default — the profile stands on its own — but an agent should always pass it |
 | `--json` | emit the profile as JSON instead of the human render. Always plain (no color). Stable `class` / `kind` / `column` keys for a machine reader |
 | `--top <N>` | set the maximum number of frequent values for categorical columns in the human detail and JSON `top` array; positive integer. Without it, existing defaults remain: 4 in the human detail and 10 in JSON |
-| `--header <ROW>` | set the header row explicitly, 1-based. `0` means the file has no header (row 1 is data). Out of range is an error, not a clamp. Omit to auto-detect a buried header |
+| `--header <ROW>` | set the header row explicitly, 1-based, counting blank lines as every row number here does. `0` means the file has no header (row 1 is data). Out of range, or a blank line, is an error, not a clamp. Omit to auto-detect a buried header |
 | `--no-header` | the family spelling for `--header 0`; giving both is an error |
 | `-d`, `--delim <CHAR>` | override the sniffed delimiter; `\t` spells tab |
 | `--color <WHEN>` | `auto` (default) colors a terminal and goes plain when piped or read by a program (honors `NO_COLOR`); `always` forces color; `never` forces plain |

@@ -710,6 +710,57 @@ fn buried_header_referral_emits_the_crop_and_promotion() {
 }
 
 #[test]
+fn a_blank_line_counts_as_a_row() {
+    // The CSV reader skips blank lines and xled keeps them, so an address that
+    // ignored them would crop to the wrong row.
+    for eol in ["\n", "\r\n"] {
+        let input =
+            "Spend Report\n\n\nVendor,Amount,Region\nAcme,10,N\n\n\"Ini\ntech\",20,S\nGlobex,30\n"
+                .replace('\n', eol);
+        let v = refer_on("blank.csv", &input);
+        assert_eq!(v["film"]["header_row"], 4, "{eol:?}");
+        assert_eq!(v["film"]["preamble"], 3, "{eol:?}");
+        assert_eq!(v["film"]["rows"], 3, "{eol:?}");
+        let cmd = command_for(&v, "above the header");
+        assert!(
+            cmd.as_str().unwrap().contains("'4:$ crop\n1 header'"),
+            "{eol:?}: command {cmd:?}"
+        );
+        let ragged = v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["kind"] == "ragged_row")
+            .expect("no ragged_row finding");
+        assert!(
+            ragged["detail"].as_str().unwrap().starts_with("row 8 "),
+            "{eol:?}: {ragged:?}"
+        );
+    }
+}
+
+#[test]
+fn a_blank_line_above_the_header_is_preamble() {
+    let v = refer_on("lead.csv", "\n\na,b\n1,2\n");
+    assert_eq!(v["film"]["header_row"], 3);
+    assert_eq!(v["film"]["preamble"], 2);
+}
+
+#[test]
+fn the_header_flag_counts_blank_lines() {
+    let input = b"Report\n\na,b\n1,2\n3,4\n";
+    let (stdout, code) = run_piped(&["--json", "--header", "3"], input);
+    assert_eq!(code, 0);
+    let v: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(v["film"]["header_row"], 3);
+    assert_eq!(column(&v, "A")["header"], "a");
+    for row in ["2", "6"] {
+        let (_, code) = run_piped(&["--json", "--header", row], input);
+        assert_eq!(code, 1, "--header {row} names no usable row");
+    }
+}
+
+#[test]
 fn a_column_command_reads_the_table_xray_read() {
     // A title block and a semicolon: xled would otherwise take the title as
     // the header and split on commas, and the named column would not exist.
