@@ -1,6 +1,6 @@
 /target
 
-# Real client corpus must never enter this repo. Lives out-of-repo in ~/xled-corpus/.
+# Real client corpus must never enter this repo.
 /corpus
 *.xlsx
 CORPUS-FINDINGS.md

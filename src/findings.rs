@@ -4,11 +4,7 @@
 //! The findings register: the diagnostic problem list, ranked most-severe
 //! first. Reports damage; never fixes it (that's xled) and never filters it
 //! (that's xql). Every finding names what will bite a later step.
-//!
-//! Grounded in the corpus taxonomy (`~/xled-corpus/CORPUS-FINDINGS.md`). Buried
-//! headers are detected in the scan; stacked/side-by-side tables,
-//! smart-punct/HTML-entities, and multi-value newline cells are layered in
-//! during the corpus-tuning pass.
+//! Buried headers are detected in the scan.
 
 use std::path::Path;
 
