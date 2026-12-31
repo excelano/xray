@@ -116,7 +116,8 @@ to the spreadsheet letter when the header is blank or holds a `]` or a line brea
 takes a letter as an address but not inside an expression, so a command that needs one
 (the date conversion) is omitted for such a column. A quote in the name is escaped for the shell.
 The file path is shell-quoted when it needs it, and the command is omitted entirely for
-piped stdin, where there is no file to name.
+piped stdin, where there is no file to name. A file that is not UTF-8 gets no
+commands either, because xled will not read it.
 
 ## Column classes
 
@@ -150,7 +151,7 @@ render with `!`; structure with `·`.
 | `non_utf8` | bytes that are not valid UTF-8 (shown as �); usually a Windows-1252 export — transcode before anything reads it |
 | `buried_header` | a preamble/title block sits above the real header row |
 | `ragged_row` | a row's field count differs from the table width (too wide: usually a stray delimiter in an unquoted cell; too short: missing cells or a line break in an unquoted cell) |
-| `multiple_tables` | the file holds more than one table. Stacked: a header row below a blank row, with values under its text or repeating the first header. Side by side: headers that repeat across a blank column. Every column figure mixes the tables until they are separated |
+| `multiple_tables` | the file holds more than one table. Stacked: a header row below a blank row, with values under its text or repeating the first header. Side by side: headers that repeat across a blank column, the leading one included. Every column figure mixes the tables until they are separated |
 | `total_row` | a pre-aggregated summary line (blank label column, an aggregated value) — not data |
 
 **Type safety** (a naïve cast, parse or comparison will corrupt or miss a value; column-scoped):
@@ -180,7 +181,7 @@ render with `!`; structure with `·`.
 | `spacer_column` | a blank-header column that is entirely empty |
 | `constant_column` | one value repeated across every non-blank row |
 | `duplicate_key` | an id-like column that is *near*-unique (≥90 % distinct) but has a few duplicates — a key with stray dups |
-| `multi_value_cell` | cells with several values on separate lines (contract numbers, prices): every line short, all the same shape. Wrapped prose and addresses do not count |
+| `multi_value_cell` | cells with several values on separate lines (contract numbers, prices): every line short and the same shape, with a number in it or a word or two on each of three or more lines. Wrapped prose and addresses do not count |
 | `sparse_column` | fill between 1 % and 40 % — mostly blank |
 | `duplicate_header` | a header name repeats an earlier column's |
 

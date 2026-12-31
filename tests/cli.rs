@@ -1310,6 +1310,9 @@ fn a_second_header_below_a_blank_row_is_a_stacked_table() {
     for input in [
         "Dept,Apps,Cost\nFire,3,10.5\nEMS,4,11.5\n\n\nVendor,Count\nAcme,9\n",
         "Name,Team\nAnn,Red\nBob,Blue\n,\n\nName,Team\nCy,Red\n",
+        // A title over the second table, and a header cell that reads as a boolean.
+        "Dept,Apps,Cost\nFire,3,10.5\nEMS,4,11.5\n\nSpend,,\nVendor,Count,Rate\nAcme,9,1.5\n",
+        "Dept,Apps,Cost\nFire,3,10.5\nEMS,4,11.5\n\n\nNo,Count,Rate\n1,9,1.5\n",
     ] {
         let details = table_details(&refer_on("stack.csv", input));
         assert_eq!(details.len(), 1, "{input:?}: {details:?}");
@@ -1328,6 +1331,7 @@ fn a_blank_row_inside_one_table_does_not_make_two() {
         // A section label fills one cell.
         "Name,Role,Rate\nAnn,Dev,100\n\nContractors,,\nBob,PM,120\n",
         "Name,Rate\nAnn,100\n\n\n",
+        "Name,Active,Paid\nAnn,Y,N\n\nBob,N,Y\nCy,Y,N\n",
     ] {
         let details = table_details(&refer_on("one.csv", input));
         assert!(details.is_empty(), "{input:?}: {details:?}");
@@ -1345,8 +1349,14 @@ fn headers_repeated_across_a_blank_column_are_side_by_side_tables() {
     assert!(command_for(&v, "side by side").is_null());
 
     // A blank column between different headers is only a spacer.
-    let v = refer_on("spacer.csv", "a,b,,c,a\n1,2,,3,4\n");
-    assert!(table_details(&v).is_empty());
+    // So is one between two groups of measures that share a key column.
+    for input in [
+        "a,b,,c,a\n1,2,,3,4\n",
+        "Item,Jan,Feb,,Jan,Feb\nx,1,2,,3,4\n",
+    ] {
+        let details = table_details(&refer_on("spacer.csv", input));
+        assert!(details.is_empty(), "{input:?}: {details:?}");
+    }
 }
 
 #[test]
@@ -1374,6 +1384,7 @@ fn a_line_break_in_prose_or_an_address_is_not_a_list() {
         "Called back.\nWill renew in 2027.",
         "12 Main St\nAustin TX 78701",
         "first draft\nsecond pass",
+        "Call the vendor\nSend the form\nClose the ticket",
         "MA-4400\n",
     ] {
         let v = refer_on("prose.csv", &format!("id,note\n1,\"{cell}\"\n2,x\n"));
@@ -1399,6 +1410,8 @@ fn leftover_escaping_is_flagged() {
         ("&#x2013;", true),
         ("&#39;", true),
         ("&nbsp;", true),
+        ("caf&eacute;", true),
+        ("&copy; 2026", true),
         (r"\$500", true),
         ("AT&T; Verizon", false),
         ("Tom & Jerry", false),
@@ -1415,4 +1428,16 @@ fn leftover_escaping_is_flagged() {
             "{cell:?}"
         );
     }
+}
+
+#[test]
+fn a_file_xled_cannot_read_gets_no_command() {
+    let dir = std::env::temp_dir().join(format!("xray-{}-latin1", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("latin1.csv");
+    std::fs::write(&file, b"Name,Cost\nCaf\xe9,$20\nBar,$30\n").unwrap();
+    let v = profile_with(&["--json", "--refer", file.to_str().unwrap()]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(kinds(&v).contains(&"non_utf8".to_string()));
+    assert!(command_for(&v, "currency text").is_null());
 }

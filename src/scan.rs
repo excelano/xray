@@ -241,7 +241,7 @@ pub fn is_float_noise(s: &str) -> bool {
 
 /// Whether a cell stacks several values on separate lines rather than holding
 /// wrapped prose or an address: every line is short and has the same shape, and
-/// the shape has a digit in it or repeats three times.
+/// the shape has a digit in it, or is a word or two repeated three times.
 fn is_value_list(cell: &str) -> bool {
     let lines: Vec<&str> = cell
         .split(['\n', '\r'])
@@ -255,7 +255,8 @@ fn is_value_list(cell: &str) -> bool {
     !rest.is_empty()
         && lines.iter().all(|l| l.chars().count() <= 40)
         && rest.iter().all(|l| line_shape(l) == shape)
-        && (shape.contains('9') || lines.len() >= 3)
+        && (shape.contains('9')
+            || (lines.len() >= 3 && lines.iter().all(|l| l.split_whitespace().count() <= 2)))
 }
 
 /// A line with each run of letters as `a` and each number as `9`, grouping and
@@ -299,21 +300,19 @@ fn is_entity(name: &str) -> bool {
             };
             !digits.is_empty() && digits.chars().all(|c| c.is_digit(radix))
         }
-        None => matches!(
-            name,
-            "amp"
-                | "lt"
-                | "gt"
-                | "quot"
-                | "apos"
-                | "nbsp"
-                | "ndash"
-                | "mdash"
-                | "lsquo"
-                | "rsquo"
-                | "ldquo"
-                | "rdquo"
-        ),
+        None => {
+            const ACCENTS: [&str; 7] = ["acute", "grave", "circ", "uml", "tilde", "cedil", "ring"];
+            const NAMES: [&str; 21] = [
+                "amp", "lt", "gt", "quot", "apos", "nbsp", "ndash", "mdash", "lsquo", "rsquo",
+                "ldquo", "rdquo", "hellip", "bull", "middot", "copy", "reg", "trade", "deg",
+                "euro", "pound",
+            ];
+            NAMES.contains(&name)
+                || ACCENTS
+                    .iter()
+                    .filter_map(|a| name.strip_suffix(a))
+                    .any(|letter| letter.len() == 1 && letter.is_ascii())
+        }
     }
 }
 
@@ -657,7 +656,8 @@ impl StackWatch {
                 self.candidate = Some((row, rec.clone()));
             }
         }
-        self.after_gap = false;
+        // A lone cell after the gap may be the next table's title.
+        self.after_gap &= filled(rec) == 1;
         self.seen_data = true;
     }
 
@@ -669,7 +669,8 @@ impl StackWatch {
             .iter()
             .zip(below.iter())
             .filter(|(h, b)| {
-                !h.trim().is_empty() && !b.trim().is_empty() && classify(b) != Kind::Text
+                let (over, under) = (classify(h), classify(b));
+                !h.trim().is_empty() && !b.trim().is_empty() && under != Kind::Text && under != over
             })
             .count();
         let first_width = if self.header.is_empty() {
@@ -697,7 +698,9 @@ fn could_be_header(rec: &csv::StringRecord) -> bool {
         .collect();
     names.len() >= 2
         && filled_at[filled_at.len() - 1] - filled_at[0] + 1 == names.len()
-        && names.iter().all(|n| classify(n) == Kind::Text)
+        && names
+            .iter()
+            .all(|n| matches!(classify(n), Kind::Text | Kind::Bool))
         && !names.iter().any(|n| PLACEHOLDERS.contains(&n.as_str()))
         && names.iter().collect::<HashSet<_>>().len() == names.len()
 }

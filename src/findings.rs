@@ -164,8 +164,8 @@ pub fn delim_name(d: u8) -> String {
 }
 
 /// The column blocks of tables laid side by side: a blank column with no header
-/// between them, and every later block repeating headers of the first. Without
-/// the repeat it is one table with a spacer.
+/// between them, and every later block repeating headers of the first, its
+/// leading one included. Without that it is one table with a spacer.
 fn side_by_side(scan: &Scan) -> Option<Vec<String>> {
     let is_gap = |c: &Column| c.header.trim().is_empty() && c.nonblank == 0;
     let mut blocks: Vec<(usize, Vec<String>)> = Vec::new();
@@ -185,7 +185,9 @@ fn side_by_side(scan: &Scan) -> Option<Vec<String>> {
     }
     let (first, rest) = blocks.split_first()?;
     let repeats = |names: &[String]| {
-        names.len() >= 2 && names.iter().all(|n| !n.is_empty() && first.1.contains(n))
+        names.len() >= 2
+            && names[0] == first.1[0]
+            && names.iter().all(|n| !n.is_empty() && first.1.contains(n))
     };
     if rest.is_empty() || !rest.iter().all(|(_, names)| repeats(names)) {
         return None;
@@ -776,6 +778,8 @@ fn address(header: &str, letter: &str) -> String {
 /// written because there is no file to name.
 pub fn referral(scan: &Scan, path: Option<&str>) -> Vec<Referral> {
     let mut refs = Vec::new();
+    // xled reads UTF-8 only, so a command on any other file would not run.
+    let path = path.filter(|_| scan.utf8);
 
     // ---- structure: the table is not where the addresses say it is ----
     if scan.preamble > 0 {
