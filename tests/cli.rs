@@ -1238,3 +1238,49 @@ fn top_sets_categorical_depth_in_human_and_json_output() {
     let (_, code) = run(&["--top", "0", "fixtures/clean/employees.csv"]);
     assert_eq!(code, 2, "--top must reject zero");
 }
+
+#[test]
+fn a_run_of_blank_columns_folds_in_the_render_and_not_in_the_json() {
+    // Ten columns: a key, five sparse, three empty, one constant.
+    let mut input = String::from("id,s1,s2,s3,s4,s5,e1,e2,e3,k\n1,a,b,c,d,e,,,,x\n");
+    for id in 2..=5 {
+        input.push_str(&format!("{id},,,,,,,,,x\n"));
+    }
+    let (stdout, code) = run_piped(&["--color", "never"], input.as_bytes());
+    assert_eq!(code, 0);
+    assert!(
+        stdout.contains("5 columns are mostly blank — B, C, D, E, F"),
+        "output:\n{stdout}"
+    );
+    assert!(!stdout.contains("s1 (B) is mostly blank"), "{stdout}");
+    // Three is few enough to read one by one.
+    assert!(stdout.contains("empty column I"), "{stdout}");
+    // The fold keeps the count, so the next finding is number 6.
+    assert!(stdout.contains("FINDINGS  (9)"), "{stdout}");
+    assert!(stdout.contains("   6  · empty column G"), "{stdout}");
+
+    let (stdout, _) = run_piped(&["--json"], input.as_bytes());
+    let v: Value = serde_json::from_str(&stdout).unwrap();
+    assert_eq!(
+        kinds(&v).iter().filter(|k| *k == "sparse_column").count(),
+        5
+    );
+    assert_eq!(v["verdict"]["total"], 9);
+}
+
+#[test]
+fn a_long_fold_names_the_first_columns_and_counts_the_rest() {
+    let header: Vec<String> = (0..13).map(|i| format!("c{i}")).collect();
+    let input = format!(
+        "id,{}\n1{}\n2{}\n",
+        header.join(","),
+        ",".repeat(13),
+        ",".repeat(13)
+    );
+    let (stdout, code) = run_piped(&["--color", "never"], input.as_bytes());
+    assert_eq!(code, 0);
+    assert!(
+        stdout.contains("13 columns are entirely empty — B, C, D, E, F, G, H, I, J, K (+3 more)"),
+        "output:\n{stdout}"
+    );
+}

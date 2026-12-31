@@ -4,7 +4,7 @@
 //! Human render of the film, reading, and findings registers. Plain text for
 //! now; colour (anstyle/anstream) and --refer / --json layer on later.
 
-use crate::findings::{self, delim_name, Group};
+use crate::findings::{self, delim_name, Finding, Group};
 use crate::resolve::{col_letter, resolve_with_top, Class};
 use crate::scan::Scan;
 use crate::theme::{self, paint};
@@ -41,6 +41,35 @@ fn group(n: usize) -> String {
         out.push(c);
     }
     out
+}
+
+/// One line for a kind that says the same of many columns: its subject, the
+/// columns, and how many findings it stands for. A wide export can leave a
+/// hundred columns mostly blank, and a line each buries every other finding.
+/// The JSON view keeps them all.
+fn fold(fs: &[Finding], kind: &str) -> Option<(String, String, usize)> {
+    const FEWEST: usize = 4;
+    const SHOWN: usize = 10;
+    let what = match kind {
+        "sparse_column" => "columns are mostly blank",
+        "empty_column" => "columns are entirely empty",
+        "spacer_column" => "columns are spacers, with no header and no values",
+        _ => return None,
+    };
+    let columns: Vec<&str> = fs
+        .iter()
+        .filter(|f| f.kind == kind)
+        .filter_map(|f| f.column.as_deref())
+        .collect();
+    let count = columns.len();
+    if count < FEWEST {
+        return None;
+    }
+    let mut shown = columns[..count.min(SHOWN)].join(", ");
+    if count > SHOWN {
+        shown.push_str(&format!(" (+{} more)", count - SHOWN));
+    }
+    Some((format!("{count} {what}"), shown, count))
 }
 
 /// `name` is the short label for the header line; `path` is the input file as
@@ -171,7 +200,12 @@ pub fn render(name: &str, path: Option<&str>, scan: &Scan, refer: bool, top: usi
         paint(theme::FAINT, &findings::verdict(&fs)),
     ));
     let mut group: Option<Group> = None;
-    for (n, f) in fs.iter().enumerate() {
+    let mut folded: Vec<&str> = Vec::new();
+    let mut number = 1;
+    for f in &fs {
+        if folded.contains(&f.kind) {
+            continue;
+        }
         if group != Some(f.group) {
             out.push_str(&format!("  {}\n", paint(theme::FAINT, f.group.label())));
             group = Some(f.group);
@@ -181,12 +215,18 @@ pub fn render(name: &str, path: Option<&str>, scan: &Scan, refer: bool, top: usi
             Group::TypeSafety => theme::WARN,
             Group::Structure => theme::NOTE,
         };
+        let (subject, detail, count) = match fold(&fs, f.kind) {
+            Some((subject, columns, count)) => {
+                folded.push(f.kind);
+                (subject, columns, count)
+            }
+            None => (f.subject.clone(), f.detail.clone(), 1),
+        };
         out.push_str(&format!(
-            "  {:>2}  {} — {}\n",
-            n + 1,
-            paint(sev, &format!("{} {}", f.group.glyph(), f.subject)),
-            f.detail,
+            "  {number:>2}  {} — {detail}\n",
+            paint(sev, &format!("{} {subject}", f.group.glyph())),
         ));
+        number += count;
     }
 
     // ---- REFERRAL (opt-in) ----
